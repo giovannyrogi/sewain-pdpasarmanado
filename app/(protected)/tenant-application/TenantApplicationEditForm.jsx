@@ -1,3 +1,4 @@
+import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 import {
   alpha,
   Autocomplete,
@@ -28,7 +29,9 @@ import ImagePreviewModal from "@/app/components/modals/ImagePreviewModal";
 import DetailRoomsModal from "@/app/components/detailroomsmodal/page";
 import PaymentCalculationDetailModal from "@/app/components/modals/PaymentCalculationDetailModal";
 import TenantIdentityPreviewModal from "@/app/components/modals/TenantIdentityPreviewModal";
-import { calculateAllPayments } from "@/app/utils/calculateAllPayments";
+import { calculateAllPayments, calculateMinimumDownPayment, getDownPaymentIssue } from "@/app/utils/calculateAllPayments";
+import DownPaymentField from "@/app/components/forms/DownPaymentField";
+import FormMessage from "@/app/components/forms/FormMessage";
 import { calculateLeaseEndDate } from "@/app/utils/calculateRoomRent";
 import CrudFormModal from "@/app/components/crud/CrudFormModal";
 
@@ -67,6 +70,14 @@ const TenantApplicationEditForm = ({
   const [totalPPN, setTotalPPN] = useState("");
   const [downPayment, setDownPayment] = useState("");
   const [remainingPayment, setRemainingPayment] = useState("");
+  const downPaymentInputRef = useRef(null);
+  const paymentTypeInputRef = useRef(null);
+  const downPaymentIssue = getDownPaymentIssue(paymentType, downPayment, totalPayment);
+  const useLunasPayment = () => {
+    setPaymentType("lunas");
+    setDownPayment("");
+    requestAnimationFrame(() => paymentTypeInputRef.current?.focus());
+  };
   const [approvalStatus, setApprovalStatus] = useState("proses");
   const [openPreview, setOpenPreview] = useState(false);
   const [dataAvailableRooms, setDataAvailableRooms] = useState([]);
@@ -378,7 +389,7 @@ const TenantApplicationEditForm = ({
         !effectiveDownPayment || totalChangedAfterInit;
 
       if (shouldSyncDownPayment) {
-        const defaultDP = Math.round(total * 0.4);
+        const defaultDP = calculateMinimumDownPayment(total);
         effectiveDownPayment = defaultDP;
 
         if (Number(downPayment || 0) !== defaultDP) {
@@ -417,12 +428,12 @@ const TenantApplicationEditForm = ({
       setTotalInstallment(effectiveResult.installments.reduce((a, b) => a + b, 0));
 
       // DP breakdown
-      const sewaDP = effectiveDownPayment / 1.11;
-      const ppnDP = sewaDP * 0.11;
+      const { contractAmount: sewaDP, ppnAmount: ppnDP, total: totalDP } =
+        calculateContractAndPPN("cicilan", effectiveDownPayment);
 
       setTotalSewaKontrakDownPayment(sewaDP);
       setTotalPPNDownPayment(ppnDP);
-      setTotalPaymentDownPayment(sewaDP + ppnDP);
+      setTotalPaymentDownPayment(totalDP);
     } else {
       setDownPayment("");
       setRemainingPayment("");
@@ -464,6 +475,11 @@ const TenantApplicationEditForm = ({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (downPaymentIssue) {
+      downPaymentInputRef.current?.focus();
+      downPaymentInputRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
     setLoadingMessage("Loading...");
 
     // gabungkan nomor + prefix
@@ -476,7 +492,7 @@ const TenantApplicationEditForm = ({
     // const totalPaymentWithoutAdminFee =
     //   Number(totalPayment) - biayaAdministrasi;
     const total = Number(totalPayment) || 0;
-    const minDp = Math.round(total * 0.4);
+    const minDp = calculateMinimumDownPayment(total);
     const dp = Number(downPayment) || 0;
 
     setIsSubmitting(true);
@@ -697,6 +713,8 @@ const TenantApplicationEditForm = ({
         <Grid size={12}>
           <Autocomplete
             options={listDataIdentity || []}
+              getOptionKey={(option) => option.id}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
             getOptionLabel={(option) => option.full_name || ""}
             value={
               listDataIdentity.find((item) => item.id === identityID) || null
@@ -746,6 +764,8 @@ const TenantApplicationEditForm = ({
         <Grid size={isMobile ? 12 : 6}>
           <Autocomplete
             options={dataLocations || []}
+            getOptionKey={(option) => option.id}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
             getOptionLabel={(option) =>
               option.location_name
                 ? option.location_name.charAt(0).toUpperCase() +
@@ -807,6 +827,8 @@ const TenantApplicationEditForm = ({
           <Autocomplete
             disabled={!locationId}
             options={dataAvailableRooms || []}
+            getOptionKey={(option) => option.id}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
             getOptionLabel={(option) => option.room_number || ""}
             value={
               dataAvailableRooms.find((item) => item.id === roomId) || null
@@ -905,6 +927,7 @@ const TenantApplicationEditForm = ({
             </InputLabel>
             <Select
               value={paymentType}
+              inputRef={paymentTypeInputRef}
               defaultValue={true}
               onChange={(e) => {
                 setPaymentType(e.target.value);
@@ -959,20 +982,17 @@ const TenantApplicationEditForm = ({
         </Grid>
         {paymentType === "cicilan" && (
           <>
-            <Grid size={6}>
-              <TextField
-                label="Uang Muka"
-                variant="filled"
-                fullWidth
-                value={formatRupiah(downPayment)}
-                onChange={(e) => {
-                  setDownPayment(e.target.value.replace(/[^0-9]/g, ""));
-                }}
-                required
-                color="primary"
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <DownPaymentField
+                value={downPayment}
+                totalPayment={totalPayment}
+                onChange={setDownPayment}
+                inputRef={downPaymentInputRef}
+                issue={downPaymentIssue}
+                onUseLunas={useLunasPayment}
               />
             </Grid>
-            <Grid size={6}>
+            <Grid size={12}>
               <TextField
                 label="Sisa Tagihan"
                 variant="filled"
@@ -984,29 +1004,6 @@ const TenantApplicationEditForm = ({
               />
             </Grid>
 
-            <Grid
-              size={isMobile ? 12 : 6}
-              sx={{
-                p: 1,
-                bgcolor:
-                  themeMode === "dark"
-                    ? alpha(theme.palette.primary.main, 0.12)
-                    : alpha(theme.palette.primary.main, 0.12),
-                borderRadius: 1,
-              }}
-            >
-              <Typography
-                sx={{
-                  fontSize: "12px",
-                  fontWeight: "bold",
-                  color: "primary.main",
-                  textAlign: "justify",
-                }}
-              >
-                DP minimal 40% ({formatRupiah(totalPayment * 0.4)}) dari total
-                pembayaran {formatRupiah(totalPayment)}.
-              </Typography>
-            </Grid>
 
             {installments.slice(0, chooseTenor).map((item, index) => (
               <React.Fragment key={index}>
@@ -1179,33 +1176,12 @@ const TenantApplicationEditForm = ({
           />
         </Grid>
         {highestDocumentNumber && (
-          <Grid
-            size={12}
-            sx={{
-              p: 1,
-              bgcolor:
-                themeMode === "dark"
-                  ? alpha(theme.palette.primary.main, 0.12)
-                  : alpha(theme.palette.primary.main, 0.12),
-              borderRadius: 1,
-              // mt: -1,
-              mb: -1,
-            }}
-          >
-            <Typography
-              sx={{
-                fontSize: "14px",
-                fontWeight: "bold",
-                color: "primary.main",
-                display: "flex",
-                flexDirection: "row",
-                gap: 1,
-              }}
-            >
+          <Grid size={12}>
+            <FormMessage>
               Nomor Dokumen terakhir adalah{" "}
               {highestDocumentNumber?.highest_document_number.split("/")[0] ||
                 "-"}
-            </Typography>
+            </FormMessage>
           </Grid>
         )}
       </Grid>

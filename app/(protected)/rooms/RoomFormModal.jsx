@@ -60,13 +60,13 @@ const formatDimensionValue = (value) => {
 
   return formatNumber(parseDimensionNumber(value), {
     defaultValue: "",
-    maxFractionDigits: 2,
+    maxFractionDigits: 6,
   });
 };
 
-const normalizeDimensionPayload = (value) => {
+const normalizeDimensionPayload = (value, precision = 4) => {
   const parsedValue = parseDimensionNumber(value);
-  return Number(parsedValue.toFixed(2));
+  return Number(parsedValue.toFixed(precision));
 };
 
 const statusOptions = [
@@ -273,7 +273,7 @@ export default function RoomFormModal({
         form.price_type === "harga_per_meter"
           ? normalizeDimensionPayload(form.room_width)
           : 0,
-      room_area: normalizeDimensionPayload(form.room_area),
+      room_area: normalizeDimensionPayload(form.room_area, 6),
       price_per_m2: form.price_per_m2,
       status: form.status,
       notes: form.notes || null,

@@ -8,6 +8,8 @@ import {
   notifyPaymentSubmitted,
 } from "@/app/utils/notifications";
 import { calculatePaymentPphAmount } from "@/app/utils/calculatePphAmount";
+import { prepareRoomPayment } from "@/app/utils/roomPaymentSettlement";
+import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 
 // Konfigurasi upload folder
 const uploadDir = path.join(
@@ -51,10 +53,10 @@ export async function POST(req) {
     if (!authUser) {
       return unauthorizedResponse();
     }
+    if (![1, 2].includes(Number(authUser.role_id))) return Response.json({ success: false, message: "Akses pembayaran tidak diizinkan." }, { status: 403 });
+    if (!Number.isInteger(Number(tenantApplicationId)) || Number(tenantApplicationId) <= 0) return Response.json({ success: false, message: "ID permohonan tidak valid." }, { status: 400 });
     const uploadedBy = authUser.id;
-    const ppnAmount = formData.get("ppn_amount");
     const payment_type = formData.get("payment_type");
-    const contract_amount = formData.get("contract_amount");
 
     // Backend menjadi sumber kebenaran untuk nilai kontrak. Khusus pembayaran
     // lunas, contract_amount wajib memakai total sewa ruangan sebelum PPN dan
@@ -80,14 +82,8 @@ export async function POST(req) {
 
     const tenantApplication = tenantApplicationResult.rows[0];
     const paymentType = tenantApplication.payment_type || payment_type;
-    const contractAmountValue =
-      paymentType === "lunas"
-        ? Number(tenantApplication.total_payment_room || 0)
-        : Number(contract_amount) || Number(amount || 0) / 1.11;
-    const ppnAmountValue =
-      paymentType === "lunas"
-        ? Number(tenantApplication.total_ppn || ppnAmount || 0)
-        : Number(ppnAmount) || Number(amount || 0) - contractAmountValue;
+    const { contractAmount: contractAmountValue, ppnAmount: ppnAmountValue } =
+      calculateContractAndPPN(paymentType, amount, tenantApplication.total_payment_room, tenantApplication.total_ppn);
     const pphAmountValue = calculatePaymentPphAmount({
       paymentType,
       paymentAmount: amount,
@@ -97,9 +93,6 @@ export async function POST(req) {
 
     // Kondisi untuk remaining balance
     let remainingBalance = 0;
-    if (paymentType === "cicilan") {
-      remainingBalance = formData.get("remaining_balance") || 0;
-    }
 
     if (!proofFile || typeof proofFile !== "object") {
       return new Response(
@@ -141,6 +134,8 @@ export async function POST(req) {
 
     // --- Transaksi supaya konsisten
     await client.query("BEGIN");
+    const settlement = await prepareRoomPayment(client, tenantApplicationId, amount, paymentNumber);
+    remainingBalance = settlement.remaining;
 
     // Insert ke table payments
     const insertPaymentQuery = `
@@ -244,6 +239,7 @@ export async function POST(req) {
     );
   } catch (err) {
     await client.query("ROLLBACK");
+    if (err.paymentValidation) return Response.json({ success: false, message: err.message }, { status: 409 });
     console.error("Error insert payment", err);
     return new Response(
       JSON.stringify({
@@ -286,6 +282,7 @@ export async function GET() {
               'payment_id', p2.id,
               'payment_number', p2.payment_number,
               'amount', p2.amount,
+              'approval_status', p2.approval_status,
               'ppn_amount', p2.ppn_amount,
               'contract_amount', p2.contract_amount,
               'remaining_balance', p2.remaining_balance,
@@ -305,6 +302,7 @@ export async function GET() {
         ta.start_date,
         ta.end_date,
         ta.payment_type,
+        ta.current_tenor,
         ta.total_payment,
         ta.down_payment,
         ta.remaining_payment,
@@ -432,6 +430,7 @@ export async function GET() {
             ? moment(row.end_date).format("YYYY-MM-DD")
             : null,
           payment_type: row.payment_type,
+          current_tenor: row.current_tenor,
           total_payment: row.total_payment,
           down_payment: row.down_payment,
           remaining_payment: row.remaining_payment,

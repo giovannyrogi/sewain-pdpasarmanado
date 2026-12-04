@@ -9,6 +9,8 @@ import {
   notifyPaymentUpdated,
 } from "@/app/utils/notifications";
 import { calculatePaymentPphAmount } from "@/app/utils/calculatePphAmount";
+import { prepareRoomPayment, paymentValidationError } from "@/app/utils/roomPaymentSettlement";
+import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 
 const uploadDir = path.join(process.cwd(), "uploads", "bukti_transfer");
 if (!fs.existsSync(uploadDir)) {
@@ -38,6 +40,10 @@ export async function PUT(req, { params }) {
   const client = await pool.connect();
 
   try {
+    const authUser = await getAuthenticatedUser();
+    if (!authUser) return unauthorizedResponse();
+    if (![1, 2].includes(Number(authUser.role_id))) return Response.json({ success: false, message: "Akses pembayaran tidak diizinkan." }, { status: 403 });
+    if (!Number.isInteger(Number(id)) || Number(id) <= 0) return Response.json({ success: false, message: "ID pembayaran tidak valid." }, { status: 400 });
     const formData = await req.formData();
     const tenantName = formData.get("tenant_name") || "tenant";
 
@@ -67,13 +73,7 @@ export async function PUT(req, { params }) {
 
     // Ambil data form
     const amount = formData.get("amount");
-    const contractAmount = formData.get("contract_amount");
-    const ppnAmount = formData.get("ppn_amount");
-    const remainingBalance = formData.get("remaining_balance");
-    const authUser = await getAuthenticatedUser();
-    if (!authUser) {
-      return unauthorizedResponse();
-    }
+    let remainingBalance;
     const uploadedBy = authUser.id;
     const approvalStatus = "proses";
     const paymentDate =
@@ -109,17 +109,11 @@ export async function PUT(req, { params }) {
     const tenantApplication = tenantApplicationResult.rows[0];
     const effectivePaymentType =
       tenantApplication.payment_type || paymentType || oldData.payment_type;
-    const contractAmountValue =
-      effectivePaymentType === "lunas"
-        ? Number(tenantApplication.total_payment_room || 0)
-        : Number(contractAmount) || Number(amount || 0) / 1.11;
-    const ppnAmountValue =
-      effectivePaymentType === "lunas"
-        ? Number(tenantApplication.total_ppn || ppnAmount || 0)
-        : Number(ppnAmount) || Number(amount || 0) - contractAmountValue;
+    const { contractAmount: contractAmountValue, ppnAmount: ppnAmountValue } =
+      calculateContractAndPPN(effectivePaymentType, amount, tenantApplication.total_payment_room, tenantApplication.total_ppn);
 
     // validasi status hanya proses atau rejected
-    if (!approvalStatus === "proses" || !approvalStatus === "rejected") {
+    if (!["proses", "rejected"].includes(oldData.approval_status)) {
       return new Response(
         JSON.stringify({
           success: false,
@@ -210,6 +204,11 @@ export async function PUT(req, { params }) {
 
     // Mulai transaksi
     await client.query("BEGIN");
+    const settlement = await prepareRoomPayment(client, oldData.tenant_application_id, amount, oldData.payment_number, id);
+    remainingBalance = settlement.remaining;
+    const lockedPayment = await client.query("SELECT approval_status FROM payments WHERE id = $1 FOR UPDATE", [id]);
+    if (!lockedPayment.rowCount || !["proses", "rejected"].includes(lockedPayment.rows[0].approval_status)) throw paymentValidationError("Pembayaran sudah disetujui atau dihapus dan tidak dapat diedit.");
+    if (Number(paymentNumber) !== Number(oldData.payment_number) || Number(payment_approval_id) !== Number(oldData.payment_approval_id)) throw paymentValidationError("Nomor pembayaran atau approval tidak sesuai.");
 
     // Update data payments
     const updateQuery = `
@@ -243,8 +242,8 @@ export async function PUT(req, { params }) {
       await client.query(
         `UPDATE payment_approval
          SET status = 'pending', approver_id = NULL, notes = NULL, approved_at = NULL
-         WHERE id = $1`,
-        [payment_approval_id]
+         WHERE id = $1 AND payment_id = $2`,
+        [oldData.payment_approval_id, id]
       );
     }
 
@@ -346,6 +345,7 @@ export async function PUT(req, { params }) {
     );
   } catch (err) {
     await client.query("ROLLBACK");
+    if (err.paymentValidation) return Response.json({ success: false, message: err.message }, { status: 409 });
     console.error("Error update payment:", err);
     return new Response(
       JSON.stringify({
@@ -369,13 +369,15 @@ export async function DELETE(req, { params }) {
     if (!authUser) {
       return unauthorizedResponse();
     }
+    if (![1, 2].includes(Number(authUser.role_id))) return Response.json({ success: false, message: "Akses pembayaran tidak diizinkan." }, { status: 403 });
+    if (!Number.isInteger(Number(id)) || Number(id) <= 0) return Response.json({ success: false, message: "ID pembayaran tidak valid." }, { status: 400 });
 
     await client.query("BEGIN");
     transactionOpen = true;
 
     // Ambil data payment
     const findPaymentQuery = `
-      SELECT id, proof_file_path
+      SELECT id, proof_file_path, tenant_application_id
       FROM payments
       WHERE id = $1
     `;
@@ -393,6 +395,9 @@ export async function DELETE(req, { params }) {
     }
 
     const payment = findPaymentResult.rows[0];
+    await client.query("SELECT id FROM tenant_application WHERE id = $1 FOR UPDATE", [payment.tenant_application_id]);
+    const locked = await client.query("SELECT approval_status FROM payments WHERE id = $1 FOR UPDATE", [id]);
+    if (!locked.rowCount || locked.rows[0].approval_status === "approved") throw paymentValidationError("Pembayaran yang sudah disetujui tidak dapat dihapus melalui aksi biasa.");
     const proofFilePath = payment.proof_file_path;
     const paymentContext = await getPaymentNotificationContext(client, id);
 
@@ -434,6 +439,7 @@ export async function DELETE(req, { params }) {
     if (transactionOpen) {
       await client.query("ROLLBACK");
     }
+    if (err.paymentValidation) return Response.json({ success: false, message: err.message }, { status: 409 });
     console.error("Error delete payment", err);
     return new Response(
       JSON.stringify({

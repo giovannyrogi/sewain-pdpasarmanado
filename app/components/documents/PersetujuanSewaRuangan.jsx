@@ -335,7 +335,7 @@ const PersetujuanSewaRuangan = forwardRef(({ data }, ref) => {
                 }}
               >
                 {data.price_per_m2
-                  ? `${formatRupiah(parseInt(data.price_per_m2))}`
+                  ? `${formatRupiah(data.price_per_m2)}`
                   : "-"}
               </span>
             </Typography>
@@ -449,7 +449,7 @@ const PersetujuanSewaRuangan = forwardRef(({ data }, ref) => {
                 }}
               >
                 {totalSewaKontrakRuangan
-                  ? formatRupiah(parseInt(totalSewaKontrakRuangan))
+                  ? formatRupiah(totalSewaKontrakRuangan)
                   : "-"}
                 , -
               </Typography>
@@ -483,7 +483,7 @@ const PersetujuanSewaRuangan = forwardRef(({ data }, ref) => {
                   fontFamily: "Bernard MT Condensed bold",
                 }}
               >
-                {annualRoomRent ? formatRupiah(parseInt(annualRoomRent)) : "-"}
+                {annualRoomRent ? formatRupiah(annualRoomRent) : "-"}
                 , -
               </Typography>
             </Grid>
@@ -593,7 +593,7 @@ const PersetujuanSewaRuangan = forwardRef(({ data }, ref) => {
                   fontFamily: "Bernard MT Condensed bold",
                 }}
               >
-                {totalPPN ? formatRupiah(parseInt(totalPPN)) : "-"}, -
+                {totalPPN ? formatRupiah(totalPPN) : "-"}, -
               </Typography>
               <Divider
                 sx={{

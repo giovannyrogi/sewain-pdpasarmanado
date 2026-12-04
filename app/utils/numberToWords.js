@@ -1,3 +1,5 @@
+import { decimalValue } from "./decimalCalculation";
+
 const WORDS = [
   "",
   "Satu",
@@ -56,6 +58,10 @@ export const numberToWords = (value) => {
 };
 
 export const rupiahInWords = (value) => {
-  const words = numberToWords(value);
-  return words ? `${words} Rupiah` : "Nol Rupiah";
+  if (!Number.isFinite(Number(value))) return "Nol Rupiah";
+  const nominal = decimalValue(value || 0).toDecimalPlaces(2);
+  const [whole, fraction] = nominal.abs().toFixed(2).split(".");
+  const words = numberToWords(whole) || "Nol";
+  const cents = Number(fraction);
+  return `${nominal.isNegative() && !nominal.isZero() ? "Minus " : ""}${words} Rupiah${cents ? ` ${numberToWords(cents)} Sen` : ""}`;
 };

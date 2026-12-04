@@ -3,6 +3,7 @@ import {
   calculateContractRoomRent,
   normalizeLeaseDurationYears,
 } from "./calculateRoomRent";
+import { calculateContractAndPPN, calculatePpn } from "./calculateContractAndPPN";
 
 /**
  * Membaca nilai snapshot biaya dari database tanpa menganggap angka 0 sebagai
@@ -34,7 +35,6 @@ export const buildPaymentDetail = (data) => {
     };
   }
 
-  const TAX = 0.11;
 
   // =========================
   //  BASE (AMBIL BACKEND)
@@ -63,14 +63,14 @@ export const buildPaymentDetail = (data) => {
   // =========================
   const totalPPN = readSnapshotNumber(
     data?.total_ppn,
-    totalSewaKontrakRuangan * TAX,
+    calculatePpn(totalSewaKontrakRuangan),
   );
 
   // =========================
   //  DP BREAKDOWN
   // =========================
-  const nilaiKontrak = downPayment / (1 + TAX);
-  const PPNDownPayment = nilaiKontrak * TAX;
+  const { contractAmount: nilaiKontrak, ppnAmount: PPNDownPayment } =
+    calculateContractAndPPN("cicilan", downPayment);
 
   // =========================
   //  INSTALLMENTS

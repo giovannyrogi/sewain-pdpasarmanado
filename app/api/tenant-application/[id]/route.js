@@ -11,11 +11,10 @@ import {
   notifyTenantApplicationDeleted,
   notifyTenantApplicationUpdated,
 } from "@/app/utils/notifications";
-import { calculateAllPayments } from "@/app/utils/calculateAllPayments";
+import { calculateAllPayments, calculateMinimumDownPayment, isPaymentMoneyEqual, validateApplicationCalculation } from "@/app/utils/calculateAllPayments";
 import { calculateLeaseEndDate, normalizeLeaseDurationYears } from "@/app/utils/calculateRoomRent";
 
-const isMoneyEqual = (left, right) =>
-  Math.abs(Number(left || 0) - Number(right || 0)) < 1;
+const isMoneyEqual = isPaymentMoneyEqual;
 
 const TENANT_APPLICATION_ROLES = [1, 2];
 
@@ -54,7 +53,7 @@ export async function PUT(req, { params }) {
     const total_payment = formData.get("total_payment");
     const down_payment = formData.get("down_payment");
     const remaining_payment = formData.get("remaining_payment");
-    const approval_status = formData.get("approval_status");
+    const approval_status = "proses";
     const authUser = await getAuthenticatedUser();
     if (!authUser) {
       return unauthorizedResponse();
@@ -168,8 +167,8 @@ export async function PUT(req, { params }) {
     const oldData = oldDataRes.rows[0];
     const oldRoomId = oldData.room_id;
 
-    // Kalau current_step tidak dikirim, gunakan yang lama
-    const stepToUse = oldData.current_step;
+    // Only unapproved applications without protected history can be edited.
+    const stepToUse = 1;
 
     // Validasi room + lokasi
     const roomCheck = await pool.query(
@@ -203,6 +202,10 @@ export async function PUT(req, { params }) {
       );
     }
 
+    const calculationError = validateApplicationCalculation(formData, roomCheck.rows[0]);
+    if (calculationError) {
+      return Response.json({ success: false, message: calculationError }, { status: 400 });
+    }
     const paymentCalculation = calculateAllPayments({
       room: roomCheck.rows[0],
       leaseDurationYears: lease_duration_years,
@@ -227,7 +230,7 @@ export async function PUT(req, { params }) {
       );
     }
 
-    const minDp = Math.round(paymentCalculation.totalPayment * 0.4);
+    const minDp = calculateMinimumDownPayment(paymentCalculation.totalPayment);
     const dp = Number(down_payment) || 0;
 
     if (payment_type === "cicilan" && dp < minDp) {
@@ -257,7 +260,7 @@ export async function PUT(req, { params }) {
       const usedCicilan = cicilan.slice(0, choose_tenor);
       const totalCicilan = usedCicilan.reduce((a, b) => a + b, 0);
 
-      if (totalCicilan !== Number(remaining_payment)) {
+      if (!isMoneyEqual(totalCicilan, remaining_payment)) {
         return Response.json(
           {
             success: false,
@@ -293,15 +296,28 @@ export async function PUT(req, { params }) {
     }
 
     // Normalisasi angka
-    const total_payment_num = total_payment ? Number(total_payment) : 0;
+    const total_payment_num = paymentCalculation.totalPayment;
     const down_payment_num = down_payment ? Number(down_payment) : 0;
-    const remaining_payment_num = remaining_payment
-      ? Number(remaining_payment)
-      : 0;
+    const remaining_payment_num = paymentCalculation.remaining;
 
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+
+      // Serialize against payments/approval and never reprice an established contract.
+      const locked = await client.query(
+        "SELECT approval_status FROM tenant_application WHERE id = $1 FOR UPDATE", [id],
+      );
+      const history = await client.query(
+        `SELECT EXISTS(SELECT 1 FROM payments WHERE tenant_application_id = $1)
+          OR EXISTS(SELECT 1 FROM contracts WHERE tenant_application_id = $1)
+          OR EXISTS(SELECT 1 FROM tenant_approval WHERE tenant_application_id = $1 AND status = 'approved') AS protected`,
+        [id],
+      );
+      if (!locked.rowCount || locked.rows[0].approval_status === "approved" || history.rows[0].protected) {
+        await client.query("ROLLBACK");
+        return Response.json({ success: false, message: "Permohonan sudah memiliki persetujuan atau transaksi. Koreksi kontrak harus ditinjau terlebih dahulu; nilai historis tidak diubah melalui form edit." }, { status: 409 });
+      }
 
       const result = await client.query(
         `
@@ -353,15 +369,15 @@ export async function PUT(req, { params }) {
           formated_estimated_installment_1_date,
           formated_estimated_installment_2_date,
           formated_estimated_installment_3_date,
-          total_payment_room,
+          paymentCalculation.totalSewa,
           choose_tenor,
           start_date,
           end_date,
           document_number,
           tenant_type,
-          annual_room_rent,
+          paymentCalculation.annualRoomRent,
           lease_duration_years,
-          total_ppn,
+          paymentCalculation.totalPPN,
           admin_fee,
           id,
         ],

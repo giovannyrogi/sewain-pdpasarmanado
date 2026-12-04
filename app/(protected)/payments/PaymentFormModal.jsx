@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Autocomplete,
   Box,
@@ -21,15 +21,29 @@ import { Icon } from "@iconify/react";
 import axios from "axios";
 import moment from "moment";
 import CrudFormModal from "@/app/components/crud/CrudFormModal";
+import FormMessage from "@/app/components/forms/FormMessage";
 import ImagePreviewModal from "@/app/components/modals/ImagePreviewModal";
 import TenantLeaseDetailModal from "@/app/components/modals/TenantLeaseDetailModal";
 import formatRupiah from "@/app/components/formatrupiah/page";
-import { calculateContractAndPPN } from "@/app/components/calc-contract-and-ppn/CaclContractAndPPN";
+import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 import { normalizePaymentForLeaseDetail } from "./paymentDetailMapper";
+import { getMinimumInstallment, isPaymentMoneyEqual, roundPaymentMoney } from "@/app/utils/calculateAllPayments";
+import { formatRupiahInput, parseRupiahInput } from "@/app/utils/rupiahInput";
 
 const MAX_PROOF_FILE_SIZE = 5 * 1024 * 1024;
 
-const toMoneyDigits = (value) => String(value || "").replace(/\D/g, "");
+
+const getPaymentAmountFeedback = ({ amount, balance, paymentType, paymentNumber, downPayment, lastPaymentNumber }) => {
+  const value = Number(amount);
+  const remaining = roundPaymentMoney(balance);
+  if (amount === "" || !Number.isFinite(value) || value <= 0) return { severity: "error", message: "Isi nominal pembayaran lebih dari Rp0." };
+  if (value > remaining) return { severity: "error", message: `Pembayaran melebihi sisa tagihan ${formatRupiah(remaining)}. Kurangi nominal pembayaran.` };
+  if (paymentType === "cicilan" && Number(paymentNumber) === 1 && value < Number(downPayment)) return { severity: "error", message: `Pembayaran pertama minimal sebesar DP kontrak, yaitu ${formatRupiah(downPayment)}.` };
+  if ((paymentType === "lunas" || Number(paymentNumber) >= lastPaymentNumber) && !isPaymentMoneyEqual(value, remaining)) return { severity: "error", message: `Pembayaran ini harus melunasi sisa tagihan sebesar ${formatRupiah(remaining)}.` };
+  if (paymentType === "cicilan" && Number(paymentNumber) > 1 && value < getMinimumInstallment(remaining)) return { severity: "error", message: `Pembayaran cicilan minimal ${formatRupiah(getMinimumInstallment(remaining))} (20% dari sisa tagihan).` };
+  if (isPaymentMoneyEqual(value, remaining)) return { severity: "info", message: "Pembayaran ini akan melunasi seluruh sisa tagihan setelah disetujui." };
+  return null;
+};
 
 const getTenantLabel = (item) =>
   [item?.tenant_name, item?.location_name, item?.room_number]
@@ -57,7 +71,7 @@ const getNextInstallmentInfo = (tenant) => {
     };
   }
 
-  const nextPaymentNumber = Math.min(Number(tenant.payment_number || 0) + 1, 4);
+  const nextPaymentNumber = Number(tenant.payment_number || 0) + 1;
   return {
     paymentNumber: nextPaymentNumber,
     amount: Number(tenant.remaining_balance || 0),
@@ -68,7 +82,7 @@ const getNextInstallmentInfo = (tenant) => {
 const getEditablePaymentInfo = (record) => {
   const tenant = record?.tenant_application || {};
   const payment = record?.payments || {};
-  const previousPayments = payment.previous_payments || [];
+  const previousPayments = (payment.previous_payments || []).filter((item) => item.approval_status === "approved");
   const currentAmount = Number(payment.payment_amount || 0);
   const previousPaidTotal = previousPayments.reduce(
     (sum, item) => sum + Number(item.amount || 0),
@@ -82,7 +96,7 @@ const getEditablePaymentInfo = (record) => {
     remainingBalance:
       tenant.payment_type === "lunas"
         ? Number(tenant.total_payment || 0)
-        : Math.max(availableBalance, currentAmount),
+        : roundPaymentMoney(availableBalance),
   };
 };
 
@@ -264,10 +278,11 @@ export default function PaymentFormModal({
   const [openTenantDetail, setOpenTenantDetail] = useState(false);
   const [typePembayaran, setTypePembayaran] = useState("lunas");
   const [paymentDate, setPaymentDate] = useState(null);
-  const [minPayment, setMinPayment] = useState(0);
   const [remainingBalance, setRemainingBalance] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [loadingTenantOptions, setLoadingTenantOptions] = useState(false);
+  const amountInputRef = useRef(null);
+  const amountInputId = useId();
 
   const detailData = useMemo(
     () =>
@@ -283,6 +298,9 @@ export default function PaymentFormModal({
   const selectedTotalPaymentRoom = isEdit
     ? selectedData?.tenant_application?.total_payment_room
     : selectedData?.total_payment_room;
+  const selectedTotalPpn = isEdit
+    ? selectedData?.tenant_application?.total_ppn
+    : selectedData?.total_ppn;
   const selectedTenantName = isEdit
     ? selectedData?.tenant_application?.tenant_name
     : selectedData?.tenant_name;
@@ -291,6 +309,24 @@ export default function PaymentFormModal({
     : selectedData?.down_payment;
   const paymentId = selectedCurrentData?.payments?.payment_id;
   const paymentApprovalId = selectedCurrentData?.payment_approval?.id;
+  const selectedTenor = Number(isEdit
+    ? selectedData?.tenant_application?.current_tenor
+    : selectedData?.current_tenor) || 3;
+  const lastPaymentNumber = selectedTenor + 1;
+  const minPayment = Number(paymentNumber) >= lastPaymentNumber
+    ? Number(remainingBalance)
+    : getMinimumInstallment(remainingBalance);
+  const amountFeedback = selectedData ? getPaymentAmountFeedback({
+    amount, balance: remainingBalance, paymentType: selectedPaymentType,
+    paymentNumber, downPayment: selectedDownPayment, lastPaymentNumber,
+  }) : null;
+  const amountMessage = amountFeedback?.message || (selectedData && selectedPaymentType === "cicilan"
+    ? Number(paymentNumber) === 1
+      ? `Pembayaran uang muka sesuai persetujuan awal sebesar ${formatRupiah(selectedDownPayment)} dari total tagihan ${formatRupiah(selectedData?.total_payment || selectedData?.tenant_application?.total_payment)}.`
+      : Number(paymentNumber) >= lastPaymentNumber
+        ? `Pembayaran cicilan terakhir sebesar ${formatRupiah(minPayment)}.`
+        : `Minimal pembayaran ${formatRupiah(minPayment)} (20%) dari sisa tagihan ${formatRupiah(remainingBalance)}.`
+    : "");
 
   const closeAndReset = () => {
     if (submitting) return;
@@ -306,7 +342,6 @@ export default function PaymentFormModal({
     setProofFile(null);
     setTypePembayaran("lunas");
     setPaymentDate(null);
-    setMinPayment(0);
     setRemainingBalance(0);
   };
 
@@ -360,15 +395,6 @@ export default function PaymentFormModal({
     setProofFile(selectedCurrentData?.payments?.proof_file_path || null);
   }, [isEdit, open, selectedCurrentData]);
 
-  useEffect(() => {
-    const numericRemainingBalance = Number(remainingBalance || 0);
-    setMinPayment(
-      Number(paymentNumber) > 3
-        ? numericRemainingBalance
-        : numericRemainingBalance * 0.2,
-    );
-  }, [paymentNumber, remainingBalance, amount]);
-
   const handleTenantChange = (tenant) => {
     const paymentInfo = getNextInstallmentInfo(tenant);
 
@@ -404,7 +430,6 @@ export default function PaymentFormModal({
     const numericAmount = Number(amount || 0);
     const numericRemainingBalance = Number(remainingBalance || 0);
     const numericPaymentNumber = Number(paymentNumber || 1);
-    const dp = Number(selectedDownPayment || 0);
 
     if (!selectedData || (!isEdit && !selectedTenantApplicationId)) {
       onNotify?.({
@@ -424,30 +449,9 @@ export default function PaymentFormModal({
       return;
     }
 
-    if (numericAmount < dp && numericPaymentNumber === 1) {
-      onNotify?.({
-        open: true,
-        message: `Total pembayaran tidak boleh di bawah Uang Muka (DP), yaitu sebesar ${formatRupiah(dp)}.`,
-        severity: "error",
-      });
-      return;
-    }
-
-    if (selectedPaymentType === "cicilan" && numericAmount < minPayment) {
-      onNotify?.({
-        open: true,
-        message: `Total pembayaran minimal ${formatRupiah(minPayment)} (20%) dari sisa tagihan ${formatRupiah(numericRemainingBalance)}.`,
-        severity: "error",
-      });
-      return;
-    }
-
-    if (typePembayaran === "cicilan" && numericAmount > numericRemainingBalance) {
-      onNotify?.({
-        open: true,
-        message: `Total pembayaran tidak boleh melebihi sisa tagihan ${formatRupiah(numericRemainingBalance)}.`,
-        severity: "error",
-      });
+    if (amountFeedback?.severity === "error") {
+      amountInputRef.current?.focus();
+      amountInputRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
       return;
     }
 
@@ -464,6 +468,7 @@ export default function PaymentFormModal({
       selectedPaymentType,
       numericAmount,
       selectedTotalPaymentRoom,
+      selectedTotalPpn,
     );
     const remainingBalanceAfterInstallment =
       selectedPaymentType === "cicilan" ? numericRemainingBalance - total : 0;
@@ -570,6 +575,7 @@ export default function PaymentFormModal({
             ) : (
               <Autocomplete
                 options={tenantOptions}
+                getOptionKey={(option) => option.tenant_application_id}
                 getOptionLabel={getTenantLabel}
                 value={
                   tenantOptions.find(
@@ -634,9 +640,9 @@ export default function PaymentFormModal({
                   disabled
                 >
                   <MenuItem value={1}>Uang Muka (DP)</MenuItem>
-                  <MenuItem value={2}>Cicilan 1</MenuItem>
-                  <MenuItem value={3}>Cicilan 2</MenuItem>
-                  <MenuItem value={4}>Cicilan 3</MenuItem>
+                  {Array.from({ length: selectedTenor }, (_, index) => (
+                    <MenuItem key={index + 2} value={index + 2}>Cicilan {index + 1}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
             </Grid>
@@ -656,39 +662,26 @@ export default function PaymentFormModal({
           <Grid size={{ xs: 12, md: typePembayaran === "cicilan" ? 6 : 12 }}>
             <TextField
               label="Total Pembayaran *"
-              value={amount ? formatRupiah(amount) : ""}
-              onChange={(event) => setAmount(toMoneyDigits(event.target.value))}
+              id={amountInputId}
+              inputRef={amountInputRef}
+              error={amountFeedback?.severity === "error"}
+              slotProps={{ htmlInput: { inputMode: "decimal", "aria-describedby": amountMessage ? `${amountInputId}-feedback` : undefined } }}
+              value={formatRupiahInput(amount)}
+              onChange={(event) => {
+                const parsed = parseRupiahInput(event.target.value);
+                if (parsed !== null) setAmount(parsed);
+              }}
               disabled={
                 submitting ||
-                Number(paymentNumber) >= 4 ||
                 selectedPaymentType === "lunas"
               }
               fullWidth
               required
             />
+            <FormMessage id={`${amountInputId}-feedback`} severity={amountFeedback?.severity || "info"} sx={{ mt: amountMessage ? 1.25 : 0 }}>
+              {amountMessage}
+            </FormMessage>
           </Grid>
-
-          {selectedData && selectedPaymentType === "cicilan" && (
-            <Grid size={12}>
-              <Box
-                sx={{
-                  p: 1.25,
-                  borderRadius: 2,
-                  color: theme.palette.primary.main,
-                  bgcolor: alpha(theme.palette.primary.main, 0.12),
-                  border: `1px solid ${alpha(theme.palette.primary.main, 0.24)}`,
-                }}
-              >
-                <Typography sx={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.6 }}>
-                  {Number(paymentNumber) === 1
-                    ? `Pembayaran uang muka sesuai persetujuan awal sebesar ${formatRupiah(selectedDownPayment)} dari total tagihan ${formatRupiah(selectedData?.total_payment || selectedData?.tenant_application?.total_payment)}.`
-                    : Number(paymentNumber) >= 4
-                      ? `Pembayaran cicilan terakhir sebesar ${formatRupiah(minPayment)}.`
-                      : `Minimal pembayaran ${formatRupiah(minPayment)} (20%) dari sisa tagihan ${formatRupiah(remainingBalance)}.`}
-                </Typography>
-              </Box>
-            </Grid>
-          )}
 
           <Grid size={12}>
             <PaymentProofUploadCard

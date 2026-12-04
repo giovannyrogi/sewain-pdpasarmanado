@@ -2,6 +2,7 @@ import {
   normalizeRequiredString,
   parsePositiveInteger,
 } from "@/app/utils/apiValidation";
+import { calculateRoomArea } from "@/app/utils/calculateRoomRent";
 
 export const ROOM_STATUSES = ["available", "occupied", "maintenance", "unavailable"];
 export const ROOM_PRICE_TYPES = ["harga_per_meter", "harga_tetap"];
@@ -87,6 +88,9 @@ export const validateRoomPayload = (payload = {}) => {
 
     roomWidth = parsePositiveNumber(payload.room_width, "Lebar ruangan");
     if (roomWidth.error) return { values: null, error: roomWidth.error };
+    if ([roomLength.value, roomWidth.value].some((v) => v !== Number(v.toFixed(4)))) {
+      return { values: null, error: "Panjang dan lebar maksimal 4 angka desimal." };
+    }
   }
 
   return {
@@ -96,7 +100,9 @@ export const validateRoomPayload = (payload = {}) => {
       room_number: roomNumber.value,
       room_length: roomLength.value,
       room_width: roomWidth.value,
-      room_area: roomArea.value,
+      room_area: priceType === "harga_per_meter"
+        ? calculateRoomArea({ room_length: roomLength.value, room_width: roomWidth.value })
+        : roomArea.value,
       status,
       price_per_m2: price.value,
       notes: notes || null,

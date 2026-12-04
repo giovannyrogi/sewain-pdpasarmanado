@@ -6,8 +6,10 @@ import {
 } from "@/app/utils/notifications";
 
 export async function PUT(request, { params }) {
+  const client = await pool.connect();
+  let transactionOpen = false;
   try {
-    const { id } = params; // id payment_approval dari URL
+    const { id } = await params; // id payment_approval dari URL
     const body = await request.json();
     const { notes, status, payment_id } = body;
     const authUser = await getAuthenticatedUser();
@@ -16,6 +18,9 @@ export async function PUT(request, { params }) {
     }
     const approver_id = authUser.id;
     const role_id = authUser.role_id;
+    if ([id, payment_id].some((v) => !Number.isInteger(Number(v)) || Number(v) <= 0)) {
+      return Response.json({ success: false, message: "ID pembayaran tidak valid." }, { status: 400 });
+    }
 
     if (!notes) {
       return new Response(
@@ -36,7 +41,9 @@ export async function PUT(request, { params }) {
     }
 
     // Ambil data payment_approval
-    const approvalRes = await pool.query(
+    await client.query("BEGIN");
+    transactionOpen = true;
+    const approvalRes = await client.query(
       `SELECT * FROM payment_approval WHERE id=$1`,
       [id]
     );
@@ -73,7 +80,7 @@ export async function PUT(request, { params }) {
     }
 
     // Cek data payment
-    const paymentRes = await pool.query(`SELECT * FROM payments WHERE id=$1`, [
+    const paymentRes = await client.query(`SELECT * FROM payments WHERE id=$1`, [
       payment_id,
     ]);
     if (paymentRes.rows.length === 0) {
@@ -86,8 +93,14 @@ export async function PUT(request, { params }) {
       );
     }
 
-    // Update payment_approval → rejected
-    const updateApproval = await pool.query(
+    await client.query("SELECT id FROM tenant_application WHERE id = $1 FOR UPDATE", [paymentRes.rows[0].tenant_application_id]);
+    const lockedPayment = await client.query("SELECT approval_status FROM payments WHERE id = $1 FOR UPDATE", [payment_id]);
+    const lockedApproval = await client.query("SELECT status FROM payment_approval WHERE id = $1 FOR UPDATE", [id]);
+    if (lockedPayment.rows[0]?.approval_status !== "proses" || lockedApproval.rows[0]?.status !== "pending") {
+      return Response.json({ success: false, message: "Pembayaran sudah diproses. Muat ulang data." }, { status: 409 });
+    }
+    // Reject only pending payments, without changing previously approved balances.
+    const updateApproval = await client.query(
       `UPDATE payment_approval 
        SET status=$1, notes=$2, approver_id=$3, approved_at=NOW(), updated_at=NOW()
        WHERE id=$4 RETURNING *`,
@@ -95,14 +108,14 @@ export async function PUT(request, { params }) {
     );
 
     // Update juga tabel payments → approval_status = 'rejected'
-    await pool.query(
+    await client.query(
       `UPDATE payments 
        SET approval_status='rejected', updated_at=NOW() 
        WHERE id=$1`,
       [payment_id]
     );
 
-    await pool.query(
+    await client.query(
       `UPDATE payment_receipts
        SET status = 'rejected',
            approved_at = NOW(),
@@ -112,13 +125,13 @@ export async function PUT(request, { params }) {
       [approver_id, payment_id]
     );
 
-    const paymentContext = await getPaymentNotificationContext(pool, payment_id);
+    const paymentContext = await getPaymentNotificationContext(client, payment_id);
 
     // Notifikasi reject pembayaran dikirim ke pihak yang perlu menindaklanjuti,
     // terutama admin kontrak/uploader agar bukti bisa diperbaiki.
     if (paymentContext) {
       await notifyPaymentDecision(
-        pool,
+        client,
         paymentContext,
         approver_id,
         status,
@@ -126,6 +139,8 @@ export async function PUT(request, { params }) {
       );
     }
 
+    await client.query("COMMIT");
+    transactionOpen = false;
     return new Response(
       JSON.stringify({
         success: true,
@@ -143,5 +158,11 @@ export async function PUT(request, { params }) {
       }),
       { status: 500 }
     );
+  } finally {
+    try {
+      if (transactionOpen) await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
   }
 }

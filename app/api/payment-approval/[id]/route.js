@@ -1,4 +1,5 @@
 import pool from "@/lib/dbConfig";
+import { prepareRoomPayment, paymentValidationError } from "@/app/utils/roomPaymentSettlement";
 import { getAuthenticatedUser, unauthorizedResponse } from "@/app/utils/auth";
 import {
   getPaymentNotificationContext,
@@ -22,6 +23,9 @@ export async function PUT(request, { params }) {
     }
     const approver_id = authUser.id;
     const role_id = authUser.role_id;
+    if ([id, payment_id, tenant_application_id].some((v) => !Number.isInteger(Number(v)) || Number(v) <= 0)) {
+      return Response.json({ success: false, message: "ID approval atau pembayaran tidak valid." }, { status: 400 });
+    }
 
     if (!["approved"].includes(status)) {
       return Response.json(
@@ -73,6 +77,13 @@ export async function PUT(request, { params }) {
       );
     }
 
+    const payment = paymentRes.rows[0];
+    if (Number(payment.tenant_application_id) !== Number(tenant_application_id)) throw paymentValidationError("Pembayaran tidak sesuai dengan permohonan.");
+    const settlement = await prepareRoomPayment(client, payment.tenant_application_id, payment.amount, payment.payment_number, payment.id);
+    const lockedPayment = await client.query("SELECT approval_status, amount FROM payments WHERE id = $1 FOR UPDATE", [payment.id]);
+    const lockedApproval = await client.query("SELECT status FROM payment_approval WHERE id = $1 FOR UPDATE", [id]);
+    if (!lockedPayment.rowCount || lockedPayment.rows[0].approval_status !== "proses" || lockedApproval.rows[0]?.status !== "pending" || Number(lockedPayment.rows[0].amount) !== Number(payment.amount)) throw paymentValidationError("Pembayaran berubah atau sudah diproses. Muat ulang data sebelum menyetujui.");
+
     const updateApproval = await client.query(
       `
       UPDATE payment_approval
@@ -94,10 +105,10 @@ export async function PUT(request, { params }) {
     await client.query(
       `
       UPDATE payments
-      SET approval_status=$1
+      SET approval_status=$1, remaining_balance=$3
       WHERE id=$2
       `,
-      [status, payment_id],
+      [status, payment_id, settlement.remaining],
     );
 
     await client.query(
@@ -112,31 +123,10 @@ export async function PUT(request, { params }) {
       [approver_id, payment_id],
     );
 
-    const latestPaymentRes = await client.query(
-      `
-      SELECT remaining_balance
-      FROM payments
-      WHERE tenant_application_id = $1
-      ORDER BY payment_number DESC
-      LIMIT 1
-      `,
-      [tenant_application_id],
+    await client.query(
+      "UPDATE tenant_application SET is_fully_paid = $2 WHERE id = $1",
+      [payment.tenant_application_id, settlement.remaining <= 0],
     );
-
-    const latestRemaining = parseFloat(
-      latestPaymentRes.rows[0]?.remaining_balance || 0,
-    );
-
-    if (latestRemaining <= 0) {
-      await client.query(
-        `
-        UPDATE tenant_application
-        SET is_fully_paid = true
-        WHERE id = $1
-        `,
-        [tenant_application_id],
-      );
-    }
 
     const paymentContext = await getPaymentNotificationContext(client, payment_id);
 
@@ -161,6 +151,7 @@ export async function PUT(request, { params }) {
     });
   } catch (err) {
     await client.query("ROLLBACK");
+    if (err.paymentValidation) return Response.json({ success: false, message: err.message }, { status: 409 });
     console.error("Error update Payment Approval", err);
     return Response.json(
       {

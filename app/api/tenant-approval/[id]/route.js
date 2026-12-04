@@ -1,4 +1,5 @@
 import pool from "@/lib/dbConfig";
+import { isContractCalculationConsistent } from "@/app/utils/calculateAllPayments";
 import { getAuthenticatedUser, unauthorizedResponse } from "@/app/utils/auth";
 import {
   getTenantNotificationContext,
@@ -77,10 +78,17 @@ export async function PUT(request, { params }) {
     const stepOrder = approvalData.step_order;
 
     const tenantRes = await client.query(
-      `SELECT current_step FROM tenant_application WHERE id=$1`,
+      `SELECT current_step, payment_type, annual_room_rent, lease_duration_years,
+        total_payment_room, total_ppn, admin_fee, total_payment, current_tenor,
+        down_payment, remaining_payment, estimated_installment_1, estimated_installment_2, estimated_installment_3
+       FROM tenant_application WHERE id=$1 FOR UPDATE`,
       [tenantApplicationId],
     );
     const currentStep = tenantRes.rows[0]?.current_step || 1;
+    if (status === "approved" && (!tenantRes.rowCount || !isContractCalculationConsistent(tenantRes.rows[0]))) {
+      await client.query("ROLLBACK");
+      return Response.json({ success: false, message: "Komponen nilai kontrak tidak konsisten. Koreksi permohonan sebelum approval." }, { status: 409 });
+    }
 
     if (stepOrder > currentStep) {
       const prevStepRes = await client.query(

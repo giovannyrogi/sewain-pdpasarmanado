@@ -22,6 +22,7 @@
     "axios": "^1.11.0",
     "daftar-wilayah-indonesia": "^4.0.3",
     "dayjs": "^1.11.15",
+    "decimal.js": "^10.6.0",
     "docxtemplater": "^3.66.3",
     "dotenv": "^17.2.3",
     "file-saver": "^2.0.5",

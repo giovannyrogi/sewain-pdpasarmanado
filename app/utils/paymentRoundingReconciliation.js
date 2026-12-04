@@ -1,4 +1,5 @@
-const PPH_RATE = 0.1;
+import { decimalValue, roundDecimal } from "./decimalCalculation";
+import { calculatePphAmount } from "./calculatePphAmount";
 
 const readNumber = (value, fallback = 0) => {
   if (value === null || value === undefined || value === "") return fallback;
@@ -9,7 +10,7 @@ const readNumber = (value, fallback = 0) => {
 
 export const roundCurrency = (value = 0) => {
   const numberValue = readNumber(value);
-  const rounded = Math.round(numberValue + Number.EPSILON);
+  const rounded = roundDecimal(numberValue);
   return Object.is(rounded, -0) ? 0 : rounded;
 };
 
@@ -17,9 +18,8 @@ export const hasReconciliationOtherAmount = (value = 0) =>
   roundCurrency(value) !== 0;
 
 /**
- * Membulatkan komponen rekon pembayaran tanpa mengubah nilai database.
- * Selisih "Lainnya" hanya dipakai untuk cicilan karena pembagian kontrak/PPN
- * dapat menghasilkan angka desimal.
+ * Preserve stored cents. Historical discrepancies remain visible as "Lainnya";
+ * never change payment data or the reports' administration/JTU allocation.
  */
 export const buildReconciledPaymentBreakdown = ({
   paymentType,
@@ -37,14 +37,14 @@ export const buildReconciledPaymentBreakdown = ({
   const roundedContract = roundCurrency(contractAmount);
   const roundedJtu = roundCurrency(jtuAmount);
   const roundedPpn = roundCurrency(ppnAmount);
-  const baseTotal = roundedContract + roundedJtu + roundedPpn;
+  const baseTotal = roundDecimal(decimalValue(roundedContract).plus(roundedJtu).plus(roundedPpn));
   const otherAmount = isInstallment
-    ? roundCurrency(roundedPaymentAmount - baseTotal)
+    ? roundDecimal(decimalValue(roundedPaymentAmount).minus(baseTotal))
     : 0;
   const totalPlusPpn = isInstallment
-    ? baseTotal + otherAmount
+    ? roundDecimal(decimalValue(baseTotal).plus(otherAmount))
     : baseTotal;
-  const totalPph = roundCurrency(roundedContract * PPH_RATE);
+  const totalPph = calculatePphAmount(roundedContract);
 
   return {
     paymentAmount: isInstallment ? roundedPaymentAmount : totalPlusPpn,
@@ -54,6 +54,6 @@ export const buildReconciledPaymentBreakdown = ({
     otherAmount,
     totalPlusPpn,
     totalPph,
-    totalNet: roundedContract + roundedJtu + otherAmount - totalPph,
+    totalNet: roundDecimal(decimalValue(roundedContract).plus(roundedJtu).plus(otherAmount).minus(totalPph)),
   };
 };

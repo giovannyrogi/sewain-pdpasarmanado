@@ -1,4 +1,5 @@
 import moment from "moment";
+import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 import pool from "@/lib/dbConfig";
 import { requireAuthenticatedUser } from "@/app/utils/auth";
 
@@ -207,8 +208,9 @@ export async function GET(request) {
 
     const rows = result.rows.map((row) => {
       const paymentAmount = Number(row.due_amount || 0);
-      const contractAmount = paymentAmount > 0 ? paymentAmount / 1.11 : 0;
-      const ppnAmount = paymentAmount > 0 ? paymentAmount - contractAmount : 0;
+      const { contractAmount, ppnAmount } = calculateContractAndPPN(
+        row.payment_type, paymentAmount, row.total_payment_room, row.total_ppn,
+      );
 
       return {
         id: `${row.tenant_application_id}-${row.next_payment_number}`,

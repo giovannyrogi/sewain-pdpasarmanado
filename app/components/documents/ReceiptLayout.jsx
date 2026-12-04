@@ -66,6 +66,16 @@ const firstPositive = (...values) => {
   return 0;
 };
 
+// A stored zero is valid (for example tax on a very small installment).
+const firstNonNegative = (...values) => {
+  for (const value of values) {
+    if (value === null || value === undefined || value === "") continue;
+    const number = Number(value);
+    if (Number.isFinite(number) && number >= 0) return number;
+  }
+  return 0;
+};
+
 const Text = ({ children, sx }) => (
   <Typography sx={{ ...bodyTextSx, ...sx }}>{children}</Typography>
 );
@@ -90,12 +100,12 @@ const ReceiptLayout = ({
   const paymentLabel = getPaymentLabel(data);
   const isInstallmentPayment =
     !isPph && !isLandPermit && tenant.payment_type === "cicilan";
-  const ppnAmount = firstPositive(
+  const ppnAmount = firstNonNegative(
     receipt?.ppn_amount,
     payment.ppn_amount,
     tenant.total_ppn,
   );
-  const contractAmount = firstPositive(
+  const contractAmount = firstNonNegative(
     receipt?.contract_amount,
     payment.contract_amount,
     tenant.total_payment_room,
@@ -113,7 +123,7 @@ const ReceiptLayout = ({
   const showOtherAmount =
     isInstallmentPayment &&
     hasReconciliationOtherAmount(reconciledPayment.otherAmount);
-  const pphAmount = firstPositive(
+  const pphAmount = firstNonNegative(
     receipt?.pph_amount,
     calculatePaymentPphAmount({
       paymentType: tenant.payment_type,

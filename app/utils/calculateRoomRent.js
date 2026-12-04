@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import { decimalValue, roundDecimal } from "./decimalCalculation";
 
 /**
  * Menormalisasi durasi sewa agar kalkulasi kontrak selalu memakai angka tahun
@@ -28,16 +29,18 @@ export const calculateLeaseEndDate = (startDate, durationYears = 1) => {
  * Menghitung nilai sewa dasar ruangan untuk 1 tahun tanpa PPN, admin fee,
  * atau cicilan. Nilai ini dipakai sebagai snapshot annual_room_rent.
  */
+export const calculateRoomArea = (room = {}) =>
+  roundDecimal(decimalValue(room.room_length || 0).times(room.room_width || 0), 6);
+
 export const calculateAnnualRoomRent = (room = {}) => {
-  const length = Number(room?.room_length || 0);
-  const width = Number(room?.room_width || 0);
   const price = Number(room?.price_per_m2 || 0);
 
   if (room?.price_type === "harga_tetap") {
     return price;
   }
 
-  return length * width * price;
+  if (room?.price_type !== "harga_per_meter") return 0;
+  return roundDecimal(decimalValue(calculateRoomArea(room)).times(price));
 };
 
 /**
@@ -51,4 +54,4 @@ export const calculateRoomRent = calculateAnnualRoomRent;
  * Rumus bisnis: harga sewa 1 tahun x lama sewa dalam tahun.
  */
 export const calculateContractRoomRent = (room = {}, durationYears = 1) =>
-  calculateAnnualRoomRent(room) * normalizeLeaseDurationYears(durationYears);
+  roundDecimal(decimalValue(calculateAnnualRoomRent(room)).times(normalizeLeaseDurationYears(durationYears)));

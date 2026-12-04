@@ -4,13 +4,12 @@ import pool from "@/lib/dbConfig";
 import moment from "moment";
 import { getAuthenticatedUser, requireRole, unauthorizedResponse } from "@/app/utils/auth";
 import { notifyTenantApplicationCreated } from "@/app/utils/notifications";
-import { calculateAllPayments } from "@/app/utils/calculateAllPayments";
+import { calculateAllPayments, calculateMinimumDownPayment, isPaymentMoneyEqual, validateApplicationCalculation } from "@/app/utils/calculateAllPayments";
 import { calculateLeaseEndDate, normalizeLeaseDurationYears } from "@/app/utils/calculateRoomRent";
 
 const TENANT_APPLICATION_ROLES = [1, 2];
 
-const isMoneyEqual = (left, right) =>
-  Math.abs(Number(left || 0) - Number(right || 0)) < 1;
+const isMoneyEqual = isPaymentMoneyEqual;
 
 const isRoomRentalIdentityEligible = async (identityId) => {
   const result = await pool.query(
@@ -46,13 +45,13 @@ export async function POST(req) {
     const total_ppn = formData.get("total_ppn");
     const down_payment = formData.get("down_payment");
     const remaining_payment = formData.get("remaining_payment");
-    const approval_status = formData.get("approval_status");
+    const approval_status = "proses";
     const authUser = await getAuthenticatedUser();
     if (!authUser) {
       return unauthorizedResponse();
     }
     const user_id = authUser.id;
-    const current_step = formData.get("current_step");
+    const current_step = 1;
     const renewal_of = formData.get("renewal_of");
     const estimated_installment_1 = formData.get("estimated_installment_1");
     const estimated_installment_2 = formData.get("estimated_installment_2");
@@ -164,6 +163,10 @@ export async function POST(req) {
       );
     }
 
+    const calculationError = validateApplicationCalculation(formData, roomCheck.rows[0]);
+    if (calculationError) {
+      return Response.json({ success: false, message: calculationError }, { status: 400 });
+    }
     const paymentCalculation = calculateAllPayments({
       room: roomCheck.rows[0],
       leaseDurationYears: lease_duration_years,
@@ -173,7 +176,7 @@ export async function POST(req) {
       adminFee: Number(admin_fee || 0),
     });
 
-    const minDp = Math.round(paymentCalculation.totalPayment * 0.4);
+    const minDp = calculateMinimumDownPayment(paymentCalculation.totalPayment);
 
     if (
       !isMoneyEqual(total_payment, paymentCalculation.totalPayment) ||
@@ -219,7 +222,7 @@ export async function POST(req) {
       const usedCicilan = cicilan.slice(0, choose_tenor);
       const totalCicilan = usedCicilan.reduce((a, b) => a + b, 0);
 
-      if (totalCicilan !== Number(remaining_payment)) {
+      if (!isMoneyEqual(totalCicilan, remaining_payment)) {
         return Response.json(
           {
             success: false,
@@ -246,11 +249,9 @@ export async function POST(req) {
     }
 
     // Normalisasi nilai numeric
-    const total_payment_num = total_payment ? Number(total_payment) : 0;
+    const total_payment_num = paymentCalculation.totalPayment;
     const down_payment_num = down_payment ? Number(down_payment) : 0;
-    const remaining_payment_num = remaining_payment
-      ? Number(remaining_payment)
-      : 0;
+    const remaining_payment_num = paymentCalculation.remaining;
 
     // Insert ke database
     const client = await pool.connect();
@@ -314,11 +315,11 @@ export async function POST(req) {
           renewal_of,
           start_date,
           end_date,
-          total_payment_room,
-          annual_room_rent,
+          paymentCalculation.totalSewa,
+          paymentCalculation.annualRoomRent,
           lease_duration_years,
           admin_fee,
-          total_ppn,
+          paymentCalculation.totalPPN,
           choose_tenor,
           document_number,
           tenant_type,

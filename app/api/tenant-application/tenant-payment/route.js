@@ -15,6 +15,7 @@ export async function GET() {
       ta.start_date,
       ta.end_date,
       ta.payment_type,
+      ta.current_tenor,
       ta.total_payment,
       ta.down_payment,
       ta.remaining_payment,
@@ -123,7 +124,7 @@ export async function GET() {
       -- logika pembayaran
       AND (
           (ta.payment_type = 'lunas' AND p.id IS NULL)
-          OR (ta.payment_type = 'cicilan' AND (pm.max_payment_number < 4 OR pm.max_payment_number IS NULL))
+          OR (ta.payment_type = 'cicilan' AND (pm.max_payment_number < COALESCE(ta.current_tenor, 3) + 1 OR pm.max_payment_number IS NULL))
       )
     ORDER BY ta.id;
     `;
