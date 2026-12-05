@@ -24,7 +24,7 @@ export async function prepareRoomPayment(client, applicationId, amount, paymentN
   const app = result.rows[0];
   if (!app || app.approval_status !== "approved") throw paymentValidationError("Permohonan belum disetujui atau tidak ditemukan.");
   if (!isContractCalculationConsistent(app)) {
-    throw paymentValidationError("Komponen nilai kontrak tidak konsisten. Koreksi data kontrak terlebih dahulu sebelum pembayaran.");
+    throw paymentValidationError("Pembayaran belum bisa diproses karena tagihan kontrak tidak sesuai. Silakan hubungi admin.");
   }
   const payments = await client.query(
     `SELECT id, amount, payment_number, approval_status FROM payments
