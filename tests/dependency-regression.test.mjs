@@ -36,14 +36,14 @@ test("rent and installment calculations retain cents across durations and tenors
   }
 });
 
-test("payment validation rejects overpayment, short final payment and pending history", async () => {
+test("payment validation requires an excess reason and rejects short final payment and pending history", async () => {
   const { prepareRoomPayment } = await loadAppModule("app/utils/roomPaymentSettlement.js");
   const app = { payment_type: "cicilan", approval_status: "approved", annual_room_rent: 25000000, lease_duration_years: 1, total_payment_room: 25000000, total_ppn: 2750000, admin_fee: 50000, total_payment: 27800000, down_payment: 11120000, remaining_payment: 16680000, current_tenor: 2, estimated_installment_1: 8340000, estimated_installment_2: 8340000, estimated_installment_3: 0 };
   let payments = [];
   const client = { query: async sql => ({ rows: sql.includes("FROM tenant_application") ? [app] : payments }) };
   assert.equal((await prepareRoomPayment(client, 1, 11120000, 1)).remaining, 16680000);
   assert.equal((await prepareRoomPayment(client, 1, 27800000, 1)).remaining, 0);
-  await assert.rejects(prepareRoomPayment(client, 1, 27800001, 1), /melebihi/);
+  await assert.rejects(prepareRoomPayment(client, 1, 27800001, 1), /catatan/);
   await assert.rejects(prepareRoomPayment(client, 1, 100, 1), /uang muka/);
   payments = [{ amount: 11120000, payment_number: 1, approval_status: "proses" }];
   await assert.rejects(prepareRoomPayment(client, 1, 8340000, 2), /verifikasi/);

@@ -1,6 +1,7 @@
 import { getMinimumInstallment, isContractCalculationConsistent, roundPaymentMoney } from "./calculateAllPayments";
 import { decimalValue, roundDecimal } from "./decimalCalculation";
 import formatRupiah from "../components/formatrupiah/page";
+import { calculateContractAndPPN } from "./calculateContractAndPPN";
 
 export function paymentValidationError(message) {
   const error = new Error(message);
@@ -9,10 +10,10 @@ export function paymentValidationError(message) {
 }
 
 // Call within a transaction. All payment mutations lock the application first.
-export async function prepareRoomPayment(client, applicationId, amount, paymentNumber, excludeId = null) {
+export async function prepareRoomPayment(client, applicationId, amount, paymentNumber, excludeId = null, differenceReason = null) {
   if (!Number.isInteger(Number(applicationId)) || Number(applicationId) <= 0 ||
       !Number.isFinite(Number(amount)) || Number(amount) <= 0 ||
-      Number(amount) !== roundPaymentMoney(amount)) {
+      Number(amount) !== roundPaymentMoney(amount) || !Number.isSafeInteger(Math.round(Number(amount) * 100))) {
     throw paymentValidationError("ID permohonan atau nominal pembayaran tidak valid (maksimal 2 desimal).");
   }
   const result = await client.query(
@@ -27,17 +28,19 @@ export async function prepareRoomPayment(client, applicationId, amount, paymentN
     throw paymentValidationError("Pembayaran belum bisa diproses karena tagihan kontrak tidak sesuai. Silakan hubungi admin.");
   }
   const payments = await client.query(
-    `SELECT id, amount, payment_number, approval_status FROM payments
+    `SELECT id, amount, payment_difference, payment_number, approval_status FROM payments
      WHERE tenant_application_id = $1 AND ($2::integer IS NULL OR id <> $2)
      AND approval_status <> 'rejected'`, [applicationId, excludeId],
   );
   if (payments.rows.some((p) => p.approval_status !== "approved")) {
     throw paymentValidationError("Selesaikan verifikasi pembayaran sebelumnya terlebih dahulu.");
   }
-  if (payments.rows.some((p) => !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0)) {
+  if (payments.rows.some((p) => !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0 ||
+      !Number.isFinite(Number(p.payment_difference ?? 0)) || Number(p.payment_difference ?? 0) < 0 ||
+      Number(p.payment_difference ?? 0) >= Number(p.amount))) {
     throw paymentValidationError("Nominal pembayaran sebelumnya tidak valid. Periksa riwayat pembayaran.");
   }
-  const paid = roundDecimal(payments.rows.reduce((sum, p) => sum.plus(p.amount), decimalValue(0)));
+  const paid = roundDecimal(payments.rows.reduce((sum, p) => sum.plus(p.amount).minus(p.payment_difference ?? 0), decimalValue(0)));
   const next = payments.rows.reduce((max, p) => Math.max(max, Number(p.payment_number)), 0) + 1;
   const maximum = app.payment_type === "lunas" ? 1 : Number(app.current_tenor) + 1;
   if (!Number.isInteger(maximum) || maximum < 1 || Number(paymentNumber) !== next || next > maximum) {
@@ -54,9 +57,17 @@ export async function prepareRoomPayment(client, applicationId, amount, paymentN
       Number(amount) < getMinimumInstallment(balance)) {
     throw paymentValidationError(`Pembayaran cicilan minimal ${formatRupiah(getMinimumInstallment(balance))} (20% dari sisa tagihan).`);
   }
-  const remaining = roundDecimal(decimalValue(balance).minus(amount));
-  if (remaining < 0 || paid >= Number(app.total_payment) || (next === maximum && remaining !== 0)) {
-    throw paymentValidationError("Nominal melebihi sisa tagihan atau pembayaran terakhir belum melunasi tagihan.");
+  if (balance <= 0) throw paymentValidationError("Tagihan sudah lunas. Pembayaran baru tidak dapat ditambahkan.");
+  const appliedAmount = Math.min(Number(amount), balance);
+  const difference = roundDecimal(decimalValue(amount).minus(appliedAmount));
+  const reason = typeof differenceReason === "string" ? differenceReason.trim() : "";
+  if (difference > 0 && (!reason || reason.length > 1000)) {
+    throw paymentValidationError("Isi catatan kelebihan pembayaran, maksimal 1.000 karakter.");
   }
-  return { app, remaining };
+  const remaining = roundDecimal(decimalValue(balance).minus(appliedAmount));
+  if (next === maximum && remaining !== 0) {
+    throw paymentValidationError("Pembayaran terakhir harus melunasi sisa tagihan.");
+  }
+  const split = calculateContractAndPPN(app.payment_type, appliedAmount, app.total_payment_room, app.total_ppn);
+  return { app, remaining, appliedAmount, difference, differenceReason: difference > 0 ? reason : null, ...split };
 }

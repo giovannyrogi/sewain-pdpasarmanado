@@ -79,10 +79,17 @@ export async function PUT(request, { params }) {
 
     const payment = paymentRes.rows[0];
     if (Number(payment.tenant_application_id) !== Number(tenant_application_id)) throw paymentValidationError("Pembayaran tidak sesuai dengan permohonan.");
-    const settlement = await prepareRoomPayment(client, payment.tenant_application_id, payment.amount, payment.payment_number, payment.id);
-    const lockedPayment = await client.query("SELECT approval_status, amount FROM payments WHERE id = $1 FOR UPDATE", [payment.id]);
+    const settlement = await prepareRoomPayment(client, payment.tenant_application_id, payment.amount, payment.payment_number, payment.id, payment.difference_reason);
+    const lockedPayment = await client.query("SELECT approval_status, amount, payment_difference, difference_reason, contract_amount, ppn_amount FROM payments WHERE id = $1 FOR UPDATE", [payment.id]);
     const lockedApproval = await client.query("SELECT status FROM payment_approval WHERE id = $1 FOR UPDATE", [id]);
     if (!lockedPayment.rowCount || lockedPayment.rows[0].approval_status !== "proses" || lockedApproval.rows[0]?.status !== "pending" || Number(lockedPayment.rows[0].amount) !== Number(payment.amount)) throw paymentValidationError("Pembayaran berubah atau sudah diproses. Muat ulang data sebelum menyetujui.");
+    const current = lockedPayment.rows[0];
+    if (current.difference_reason !== payment.difference_reason ||
+        current.payment_difference !== payment.payment_difference ||
+        Number(current.payment_difference ?? 0) !== settlement.difference ||
+        Number(current.contract_amount) !== settlement.contractAmount || Number(current.ppn_amount) !== settlement.ppnAmount) {
+      throw paymentValidationError("Rincian pembayaran berubah. Periksa kembali sebelum menyetujui.");
+    }
 
     const updateApproval = await client.query(
       `
@@ -146,7 +153,7 @@ export async function PUT(request, { params }) {
 
     return Response.json({
       success: true,
-      message: "Payment Approval berhasil diproses",
+      message: "Bukti pembayaran berhasil disetujui.",
       data: updateApproval.rows[0],
     });
   } catch (err) {

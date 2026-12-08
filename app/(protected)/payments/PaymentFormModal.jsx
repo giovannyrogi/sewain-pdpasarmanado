@@ -29,6 +29,7 @@ import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 import { normalizePaymentForLeaseDetail } from "./paymentDetailMapper";
 import { getMinimumInstallment, isPaymentMoneyEqual, roundPaymentMoney } from "@/app/utils/calculateAllPayments";
 import { formatRupiahInput, parseRupiahInput } from "@/app/utils/rupiahInput";
+import PaymentReviewModal from "./PaymentReviewModal";
 
 const MAX_PROOF_FILE_SIZE = 5 * 1024 * 1024;
 
@@ -37,7 +38,8 @@ const getPaymentAmountFeedback = ({ amount, balance, paymentType, paymentNumber,
   const value = Number(amount);
   const remaining = roundPaymentMoney(balance);
   if (amount === "" || !Number.isFinite(value) || value <= 0) return { severity: "error", message: "Isi nominal pembayaran lebih dari Rp0." };
-  if (value > remaining) return { severity: "error", message: `Pembayaran melebihi sisa tagihan ${formatRupiah(remaining)}. Kurangi nominal pembayaran.` };
+  if (remaining <= 0) return { severity: "error", message: "Tagihan sudah lunas. Muat ulang data pembayaran." };
+  if (value > remaining) return { severity: "warning", message: `Pembayaran lebih ${formatRupiah(roundPaymentMoney(value - remaining))} dari sisa tagihan. Pastikan nominal sesuai bukti transfer.` };
   if (paymentType === "cicilan" && Number(paymentNumber) === 1 && value < Number(downPayment)) return { severity: "error", message: `Pembayaran pertama minimal sebesar DP kontrak, yaitu ${formatRupiah(downPayment)}.` };
   if ((paymentType === "lunas" || Number(paymentNumber) >= lastPaymentNumber) && !isPaymentMoneyEqual(value, remaining)) return { severity: "error", message: `Pembayaran ini harus melunasi sisa tagihan sebesar ${formatRupiah(remaining)}.` };
   if (paymentType === "cicilan" && Number(paymentNumber) > 1 && value < getMinimumInstallment(remaining)) return { severity: "error", message: `Pembayaran cicilan minimal ${formatRupiah(getMinimumInstallment(remaining))} (20% dari sisa tagihan).` };
@@ -85,7 +87,7 @@ const getEditablePaymentInfo = (record) => {
   const previousPayments = (payment.previous_payments || []).filter((item) => item.approval_status === "approved");
   const currentAmount = Number(payment.payment_amount || 0);
   const previousPaidTotal = previousPayments.reduce(
-    (sum, item) => sum + Number(item.amount || 0),
+    (sum, item) => sum + Number(item.amount || 0) - Number(item.payment_difference || 0),
     0,
   );
   const availableBalance = Number(tenant.total_payment || 0) - previousPaidTotal;
@@ -280,6 +282,9 @@ export default function PaymentFormModal({
   const [paymentDate, setPaymentDate] = useState(null);
   const [remainingBalance, setRemainingBalance] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [differenceReason, setDifferenceReason] = useState("");
   const [loadingTenantOptions, setLoadingTenantOptions] = useState(false);
   const amountInputRef = useRef(null);
   const amountInputId = useId();
@@ -334,6 +339,8 @@ export default function PaymentFormModal({
   };
 
   const clearForm = () => {
+    setReviewOpen(false);
+    setDifferenceReason("");
     setSelectedTenantApplicationId(null);
     setSelectedData(null);
     setPaymentNumber("");
@@ -375,6 +382,8 @@ export default function PaymentFormModal({
     }
 
     const paymentInfo = getEditablePaymentInfo(selectedCurrentData);
+    setReviewOpen(false);
+    setDifferenceReason(selectedCurrentData?.payments?.difference_reason || "");
     setSelectedData(selectedCurrentData);
     setPaymentNumber(paymentInfo.paymentNumber);
     setAmount(paymentInfo.amount);
@@ -396,6 +405,7 @@ export default function PaymentFormModal({
   }, [isEdit, open, selectedCurrentData]);
 
   const handleTenantChange = (tenant) => {
+    setDifferenceReason("");
     const paymentInfo = getNextInstallmentInfo(tenant);
 
     setSelectedTenantApplicationId(tenant?.tenant_application_id || null);
@@ -424,8 +434,16 @@ export default function PaymentFormModal({
     setProofFilePath(URL.createObjectURL(file));
   };
 
-  const handleSubmit = async (event) => {
+  const previewProof = () => {
+    if (!proofFilePath) return;
+    if (proofFile?.type === "application/pdf" || String(proofFilePath).toLowerCase().includes(".pdf")) {
+      window.open(proofFilePath, "_blank", "noopener,noreferrer");
+    } else setOpenPreview(true);
+  };
+
+  const handleSubmit = async (event, confirmed = false) => {
     event.preventDefault();
+    if (submitLock.current) return;
 
     const numericAmount = Number(amount || 0);
     const numericRemainingBalance = Number(remainingBalance || 0);
@@ -440,7 +458,7 @@ export default function PaymentFormModal({
       return;
     }
 
-    if (!paymentDate) {
+    if (!paymentDate || !paymentDate.isValid()) {
       onNotify?.({
         open: true,
         message: "Tanggal pembayaran wajib diisi.",
@@ -464,14 +482,17 @@ export default function PaymentFormModal({
       return;
     }
 
-    const { contractAmount, ppnAmount, total } = calculateContractAndPPN(
+    if (!confirmed) { setReviewOpen(true); return; }
+    const difference = Math.max(0, roundPaymentMoney(numericAmount - numericRemainingBalance));
+    if (difference > 0 && (!differenceReason.trim() || differenceReason.trim().length > 1000)) return;
+    const { contractAmount, ppnAmount } = calculateContractAndPPN(
       selectedPaymentType,
-      numericAmount,
+      Math.min(numericAmount, numericRemainingBalance),
       selectedTotalPaymentRoom,
       selectedTotalPpn,
     );
     const remainingBalanceAfterInstallment =
-      selectedPaymentType === "cicilan" ? numericRemainingBalance - total : 0;
+      Math.max(0, roundPaymentMoney(numericRemainingBalance - numericAmount));
     const formData = new FormData();
 
     formData.append("contract_amount", contractAmount);
@@ -488,9 +509,11 @@ export default function PaymentFormModal({
     formData.append("payment_number", numericPaymentNumber);
     formData.append("ppn_amount", ppnAmount);
     formData.append("amount", numericAmount);
+    formData.append("difference_reason", difference > 0 ? differenceReason.trim() : "");
     formData.append("remaining_balance", remainingBalanceAfterInstallment);
     formData.append("payment_type", typePembayaran);
 
+    submitLock.current = true;
     setSubmitting(true);
     loadingTrue?.();
 
@@ -535,6 +558,7 @@ export default function PaymentFormModal({
       });
     } finally {
       setTimeout(() => {
+        submitLock.current = false;
         setSubmitting(false);
         loadingFalse?.();
       }, 500);
@@ -548,7 +572,7 @@ export default function PaymentFormModal({
         title={isEdit ? "Ubah Bukti Pembayaran" : "Upload Bukti Pembayaran"}
         description="Kelola tahap pembayaran, tanggal bayar, nominal, dan dokumen bukti transfer tenant."
         icon="solar:wallet-money-bold-duotone"
-        submitLabel={isEdit ? "Simpan Perubahan" : "Submit Data"}
+        submitLabel={isEdit ? "Simpan Perubahan" : "Simpan"}
         loadingLabel={isEdit ? "Menyimpan pembayaran..." : "Mengupload pembayaran..."}
         loading={submitting || loadingTenantOptions}
         width={760}
@@ -661,7 +685,7 @@ export default function PaymentFormModal({
 
           <Grid size={{ xs: 12, md: typePembayaran === "cicilan" ? 6 : 12 }}>
             <TextField
-              label="Total Pembayaran *"
+              label="Nominal Dibayar *"
               id={amountInputId}
               inputRef={amountInputRef}
               error={amountFeedback?.severity === "error"}
@@ -671,10 +695,7 @@ export default function PaymentFormModal({
                 const parsed = parseRupiahInput(event.target.value);
                 if (parsed !== null) setAmount(parsed);
               }}
-              disabled={
-                submitting ||
-                selectedPaymentType === "lunas"
-              }
+              disabled={submitting}
               fullWidth
               required
             />
@@ -687,17 +708,7 @@ export default function PaymentFormModal({
             <PaymentProofUploadCard
               proofFilePath={proofFilePath}
               disabled={submitting}
-              onPreview={() => {
-                if (!proofFilePath) return;
-                const isPdfProof =
-                  proofFile?.type === "application/pdf" ||
-                  String(proofFilePath).toLowerCase().includes(".pdf");
-                if (isPdfProof) {
-                  window.open(proofFilePath, "_blank", "noopener,noreferrer");
-                  return;
-                }
-                setOpenPreview(true);
-              }}
+              onPreview={previewProof}
               onUpload={handleProofChange}
               onClear={() => {
                 setProofFilePath(null);
@@ -707,6 +718,24 @@ export default function PaymentFormModal({
           </Grid>
         </Grid>
       </CrudFormModal>
+
+      <PaymentReviewModal
+        open={open && reviewOpen}
+        busy={submitting}
+        amount={Number(amount || 0)}
+        balance={remainingBalance}
+        reason={differenceReason}
+        onReasonChange={setDifferenceReason}
+        tenant={selectedTenantName}
+        room={isEdit
+          ? [selectedData?.location?.location_name, selectedData?.room?.room_number].filter(Boolean).join(" / ")
+          : [selectedData?.location_name, selectedData?.room_number].filter(Boolean).join(" / ")}
+        stage={typePembayaran === "lunas" ? "Pelunasan" : Number(paymentNumber) === 1 ? "Uang Muka (DP)" : `Cicilan ${Number(paymentNumber) - 1}`}
+        date={paymentDate?.format("DD/MM/YYYY")}
+        onClose={() => !submitting && setReviewOpen(false)}
+        onConfirm={(event) => handleSubmit(event, true)}
+        onPreview={previewProof}
+      />
 
       <TenantLeaseDetailModal
         open={openTenantDetail}

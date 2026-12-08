@@ -9,7 +9,6 @@ import {
 } from "@/app/utils/notifications";
 import { calculatePaymentPphAmount } from "@/app/utils/calculatePphAmount";
 import { prepareRoomPayment } from "@/app/utils/roomPaymentSettlement";
-import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 
 // Konfigurasi upload folder
 const uploadDir = path.join(
@@ -82,14 +81,6 @@ export async function POST(req) {
 
     const tenantApplication = tenantApplicationResult.rows[0];
     const paymentType = tenantApplication.payment_type || payment_type;
-    const { contractAmount: contractAmountValue, ppnAmount: ppnAmountValue } =
-      calculateContractAndPPN(paymentType, amount, tenantApplication.total_payment_room, tenantApplication.total_ppn);
-    const pphAmountValue = calculatePaymentPphAmount({
-      paymentType,
-      paymentAmount: amount,
-      contractAmount: contractAmountValue,
-      totalPaymentRoom: contractAmountValue,
-    });
 
     // Kondisi untuk remaining balance
     let remainingBalance = 0;
@@ -134,14 +125,17 @@ export async function POST(req) {
 
     // --- Transaksi supaya konsisten
     await client.query("BEGIN");
-    const settlement = await prepareRoomPayment(client, tenantApplicationId, amount, paymentNumber);
+    const settlement = await prepareRoomPayment(client, tenantApplicationId, amount, paymentNumber, null, formData.get("difference_reason"));
+    const { contractAmount: contractAmountValue, ppnAmount: ppnAmountValue } = settlement;
+    const pphAmountValue = calculatePaymentPphAmount({ paymentType: settlement.app.payment_type,
+      paymentAmount: settlement.appliedAmount, contractAmount: contractAmountValue, totalPaymentRoom: contractAmountValue });
     remainingBalance = settlement.remaining;
 
     // Insert ke table payments
     const insertPaymentQuery = `
       INSERT INTO payments 
-        (tenant_application_id, payment_number, amount, payment_date, proof_file_path, uploaded_by, approval_status, ppn_amount, remaining_balance, contract_amount)
-      VALUES ($1, $2, $3, $4, $5, $6, 'proses', $7, $8, $9)
+        (tenant_application_id, payment_number, amount, payment_date, proof_file_path, uploaded_by, approval_status, ppn_amount, remaining_balance, contract_amount, payment_difference, difference_reason)
+      VALUES ($1, $2, $3, $4, $5, $6, 'proses', $7, $8, $9, $10, $11)
       RETURNING id;
     `;
 
@@ -155,6 +149,8 @@ export async function POST(req) {
       ppnAmountValue,
       remainingBalance,
       contractAmountValue,
+      settlement.difference,
+      settlement.differenceReason,
     ];
 
     const paymentResult = await client.query(insertPaymentQuery, paymentValues);
@@ -266,6 +262,8 @@ export async function GET() {
         p.id AS payment_id,
         p.payment_date,
         p.amount AS payment_amount,
+        p.payment_difference,
+        p.difference_reason,
         p.proof_file_path,
         p.payment_number,
         p.approval_status,
@@ -282,6 +280,8 @@ export async function GET() {
               'payment_id', p2.id,
               'payment_number', p2.payment_number,
               'amount', p2.amount,
+              'payment_difference', p2.payment_difference,
+              'difference_reason', p2.difference_reason,
               'approval_status', p2.approval_status,
               'ppn_amount', p2.ppn_amount,
               'contract_amount', p2.contract_amount,
@@ -458,6 +458,8 @@ export async function GET() {
             ? moment(row.payment_date).format("YYYY-MM-DD")
             : null,
           payment_amount: row.payment_amount,
+          payment_difference: row.payment_difference,
+          difference_reason: row.difference_reason,
           proof_file_path: row.proof_file_path,
           payment_number: row.payment_number,
           approval_status: row.approval_status,

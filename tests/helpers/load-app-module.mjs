@@ -32,10 +32,12 @@ export async function loadAppModule(entry, { mocks = {}, globals = {} } = {}) {
     if (cache.has(filename)) return cache.get(filename);
     const loadedModule = new vm.SourceTextModule(await readFile(filename, "utf8"), { context, identifier: filename });
     cache.set(filename, loadedModule);
-    await loadedModule.link((child) => load(child, filename));
     return loadedModule;
   }
   const loadedModule = await load(path.join(root, entry));
+  // Link the graph once: shared dependencies reached through multiple imports
+  // must not be linked concurrently by separate recursive calls.
+  await loadedModule.link((child, parent) => load(child, parent.identifier));
   await loadedModule.evaluate();
   return loadedModule.namespace;
 }

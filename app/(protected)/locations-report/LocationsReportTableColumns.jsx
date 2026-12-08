@@ -5,7 +5,7 @@ import { Stack, Typography } from "@mui/material";
 import { Icon } from "@iconify/react";
 import formatRupiah from "@/app/components/formatrupiah/page";
 
-export const LOCATION_REPORT_SCROLL_WIDTH = 1520;
+export const LOCATION_REPORT_SCROLL_WIDTH = "max-content";
 export const LOCATION_REPORT_PAGE_SIZE_OPTIONS = [5, 10, 20, 50];
 
 const moneyText = (value) => (
@@ -14,7 +14,10 @@ const moneyText = (value) => (
       fontSize: 12,
       fontWeight: 600,
       textAlign: "right",
-      letterSpacing: "1px",
+      // Nominal lengkap termasuk total harus tetap satu baris.
+      letterSpacing: 0,
+      whiteSpace: "nowrap",
+      fontVariantNumeric: "tabular-nums",
     }}
   >
     {value === "" || value === null || value === undefined
@@ -36,7 +39,10 @@ const otherAmountText = (value, record) => {
         fontSize: 12,
         fontWeight: 600,
         textAlign: "right",
-        letterSpacing: "1px",
+        // Nominal lengkap termasuk total harus tetap satu baris.
+      letterSpacing: 0,
+      whiteSpace: "nowrap",
+      fontVariantNumeric: "tabular-nums",
       }}
     >
       {displayText}
@@ -126,7 +132,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "Kontrak Murni",
     dataIndex: "income_contracts",
-    width: 170,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom(
       (a, b) => a.income_contracts - b.income_contracts,
@@ -136,7 +142,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "JTU",
     dataIndex: "JTU",
-    width: 150,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.JTU - b.JTU),
     render: moneyText,
@@ -144,7 +150,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "Kontrak + JTU",
     dataIndex: "income_contract_without_ppn",
-    width: 190,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom(
       (a, b) => a.income_contract_without_ppn - b.income_contract_without_ppn,
@@ -154,7 +160,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "PPN 11%",
     dataIndex: "total_ppn",
-    width: 165,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.total_ppn - b.total_ppn),
     render: moneyText,
@@ -162,7 +168,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "Lainnya",
     dataIndex: "other_amount",
-    width: 150,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.other_amount - b.other_amount),
     render: otherAmountText,
@@ -170,7 +176,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "Total + PPN",
     dataIndex: "income_contract_with_ppn",
-    width: 180,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom(
       (a, b) => a.income_contract_with_ppn - b.income_contract_with_ppn,
@@ -180,7 +186,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "PPH 10%",
     dataIndex: "total_pph",
-    width: 165,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.total_pph - b.total_pph),
     render: moneyText,
@@ -188,7 +194,7 @@ export const createLocationReportColumns = ({ theme, isMobile }) => [
   {
     title: "Total Bersih",
     dataIndex: "total_without_ppn_pph",
-    width: 180,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom(
       (a, b) => a.total_without_ppn_pph - b.total_without_ppn_pph,

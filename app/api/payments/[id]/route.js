@@ -10,7 +10,6 @@ import {
 } from "@/app/utils/notifications";
 import { calculatePaymentPphAmount } from "@/app/utils/calculatePphAmount";
 import { prepareRoomPayment, paymentValidationError } from "@/app/utils/roomPaymentSettlement";
-import { calculateContractAndPPN } from "@/app/utils/calculateContractAndPPN";
 
 const uploadDir = path.join(process.cwd(), "uploads", "bukti_transfer");
 if (!fs.existsSync(uploadDir)) {
@@ -109,8 +108,6 @@ export async function PUT(req, { params }) {
     const tenantApplication = tenantApplicationResult.rows[0];
     const effectivePaymentType =
       tenantApplication.payment_type || paymentType || oldData.payment_type;
-    const { contractAmount: contractAmountValue, ppnAmount: ppnAmountValue } =
-      calculateContractAndPPN(effectivePaymentType, amount, tenantApplication.total_payment_room, tenantApplication.total_ppn);
 
     // validasi status hanya proses atau rejected
     if (!["proses", "rejected"].includes(oldData.approval_status)) {
@@ -204,7 +201,8 @@ export async function PUT(req, { params }) {
 
     // Mulai transaksi
     await client.query("BEGIN");
-    const settlement = await prepareRoomPayment(client, oldData.tenant_application_id, amount, oldData.payment_number, id);
+    const settlement = await prepareRoomPayment(client, oldData.tenant_application_id, amount, oldData.payment_number, id, formData.get("difference_reason"));
+    const { contractAmount: contractAmountValue, ppnAmount: ppnAmountValue } = settlement;
     remainingBalance = settlement.remaining;
     const lockedPayment = await client.query("SELECT approval_status FROM payments WHERE id = $1 FOR UPDATE", [id]);
     if (!lockedPayment.rowCount || !["proses", "rejected"].includes(lockedPayment.rows[0].approval_status)) throw paymentValidationError("Pembayaran sudah disetujui atau dihapus dan tidak dapat diedit.");
@@ -220,7 +218,10 @@ export async function PUT(req, { params }) {
           uploaded_by = $5,
           approval_status = $6,
           payment_date = $7,
-          proof_file_path = $8
+          proof_file_path = $8,
+          payment_difference = $10,
+          difference_reason = $11,
+          updated_at = NOW()
       WHERE id = $9
     `;
     const updateValues = [
@@ -233,6 +234,8 @@ export async function PUT(req, { params }) {
       moment(paymentDate).format("YYYY-MM-DD"),
       proofFilePath,
       id,
+      settlement.difference,
+      settlement.differenceReason,
     ];
 
     await client.query(updateQuery, updateValues);

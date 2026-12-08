@@ -95,6 +95,7 @@ function IncomeFilters({ filters, onChange }) {
       <FormControl size="small">
         <Select
           value={filters.year}
+          inputProps={{ "aria-label": "Tahun pendapatan" }}
           onChange={(event) => onChange({ year: Number(event.target.value) })}
           sx={fieldSx}
         >
@@ -110,6 +111,7 @@ function IncomeFilters({ filters, onChange }) {
         <FormControl size="small">
           <Select
             value={filters.month}
+            inputProps={{ "aria-label": "Bulan pendapatan" }}
             onChange={(event) => onChange({ month: Number(event.target.value) })}
             sx={fieldSx}
           >
@@ -129,28 +131,30 @@ function IncomeFilters({ filters, onChange }) {
  * Chart pendapatan utama dashboard.
  * Mendukung filter tahunan dan bulanan; data tetap berasal dari backend agar aman dan konsisten.
  */
-export default function IncomeTrendPanel({ data, filters, onFilterChange, loading }) {
+export default function IncomeTrendPanel({ data, filters, dataFilters = filters, onFilterChange, loading }) {
   const theme = useTheme();
   const isMobile = useMediaQuery("(max-width:700px)");
   const chartRows = Array.isArray(data) ? data : [];
   const xLabels = chartRows.map((item) => item.label);
   const tooltipLabelByTick = new Map(
-    chartRows.map((item) => [item.label, formatTooltipLabel(item, filters.period)]),
+    chartRows.map((item) => [item.label, formatTooltipLabel(item, dataFilters.period)]),
   );
-  const withTaxData = chartRows.map((item) => Number(item.total_with_tax || 0));
-  const withoutTaxData = chartRows.map((item) => Number(item.total_without_tax || 0));
-  const hasData = withTaxData.some(Boolean) || withoutTaxData.some(Boolean);
+  const withTaxData = chartRows.map((item) => Number(item.total_receipts || 0));
+  const withoutTaxData = chartRows.map((item) => Number(item.net_receipts || 0));
+  // Pajak memakai hasil API yang sama dengan laporan, tidak dihitung ulang di UI.
+  const ppnData = chartRows.map((item) => Number(item.total_ppn || 0));
+  const pphData = chartRows.map((item) => Number(item.total_pph || 0));
+  const hasData = [withTaxData, withoutTaxData, ppnData, pphData].some(values => values.some(Boolean));
 
   return (
     <DashboardPanel
       title="Tren Pendapatan"
-      caption="Bandingkan pendapatan bersih dan pendapatan termasuk PPN"
+      caption="Perbandingan total pendapatan, pendapatan bersih, PPN, dan PPH per periode."
       loading={false}
       sx={{ minHeight: { xs: 430, md: 500 } }}
     >
       <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0 }}>
         <IncomeFilters filters={filters} onChange={onFilterChange} />
-
         {loading ? (
           <Skeleton variant="rounded" height={360} />
         ) : !hasData ? (
@@ -168,7 +172,7 @@ export default function IncomeTrendPanel({ data, filters, onFilterChange, loadin
         ) : (
           <Box sx={{ width: "100%", overflow: "hidden" }}>
             <LineChart
-              height={isMobile ? 330 : 380}
+              height={isMobile ? 390 : 380}
               xAxis={[
                 {
                   data: xLabels,
@@ -178,7 +182,7 @@ export default function IncomeTrendPanel({ data, filters, onFilterChange, loadin
                       ? value
                       : tooltipLabelByTick.get(value) || value,
                   tickLabelStyle: {
-                    fill: theme.palette.text.secondary,
+                    fill: theme.ui.mutedText,
                     fontSize: isMobile ? 10 : 11,
                     fontWeight: 600,
                     fontFamily: "Poppins",
@@ -195,7 +199,7 @@ export default function IncomeTrendPanel({ data, filters, onFilterChange, loadin
                     return value;
                   },
                   tickLabelStyle: {
-                    fill: theme.palette.text.secondary,
+                    fill: theme.ui.mutedText,
                     fontSize: isMobile ? 10 : 11,
                     fontWeight: 600,
                     fontFamily: "Poppins",
@@ -215,7 +219,7 @@ export default function IncomeTrendPanel({ data, filters, onFilterChange, loadin
                 },
                 {
                   id: "withTax",
-                  label: "Dengan PPN",
+                  label: "Total Pendapatan",
                   data: withTaxData,
                   area: true,
                   showMark: true,
@@ -223,13 +227,33 @@ export default function IncomeTrendPanel({ data, filters, onFilterChange, loadin
                   curve: "monotoneX",
                   valueFormatter: (value) => formatRupiah(value),
                 },
+                {
+                  id: "ppn",
+                  label: "PPN",
+                  data: ppnData,
+                  showMark: true,
+                  color: theme.palette.info.main,
+                  curve: "monotoneX",
+                  valueFormatter: (value) => formatRupiah(value),
+                },
+                {
+                  id: "pph",
+                  label: "PPH",
+                  data: pphData,
+                  showMark: true,
+                  color: theme.palette.error.main,
+                  curve: "monotoneX",
+                  valueFormatter: (value) => formatRupiah(value),
+                },
               ]}
               grid={{ horizontal: true }}
-              margin={{ top: isMobile ? 72 : 58, right: 18, bottom: 34, left: 4 }}
+              margin={{ top: isMobile ? 16 : 58, right: 18, bottom: 34, left: 4 }}
               slotProps={{
                 legend: {
-                  direction: isMobile ? "column" : "row",
-                  position: { vertical: "top", horizontal: "middle" },
+                  // Legenda membungkus di atas grafik, bukan mengambil lebar plot mobile.
+                  direction: "horizontal",
+                  position: { vertical: "top", horizontal: "center" },
+                  sx: { flexWrap: "wrap", justifyContent: "center", rowGap: 1, columnGap: 2 },
                 },
               }}
               sx={{

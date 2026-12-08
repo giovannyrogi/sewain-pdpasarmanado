@@ -55,6 +55,8 @@ const buildProofPaymentRows = (payments = {}) => {
     ppn_amount: payments?.ppn_amount,
     amount: payments?.payment_amount,
     remaining_balance: payments?.remaining_balance,
+    payment_difference: payments?.payment_difference,
+    difference_reason: payments?.difference_reason,
   };
 
   return [...(payments?.previous_payments || []), currentPayment].filter(
@@ -90,6 +92,8 @@ const BuktiPembayaran = forwardRef(({ data }, ref) => {
       paymentAmount: payment?.amount,
       contractAmount: payment?.contract_amount,
       ppnAmount: payment?.ppn_amount,
+      paymentDifference: payment?.payment_difference,
+      jtuAmount: payment?.payment_difference != null && tenantApplication?.payment_type === "lunas" ? iuranJasaAdministrasi : 0,
     }),
   }));
   const showOtherColumn = reconciledPaymentRows.some((payment) =>
@@ -691,6 +695,13 @@ const BuktiPembayaran = forwardRef(({ data }, ref) => {
         </table>
       )}
       {/* Bagian KTP & Bukti Pembayaran */}
+      {reconciledPaymentRows.filter((payment) => Number(payment.payment_difference) > 0).map((payment) => (
+        <Box key={payment.payment_number} sx={{ fontSize: 12, py: 1, borderBottom: "1px solid black", color: "black", overflowWrap: "anywhere", whiteSpace: "pre-wrap", breakInside: "avoid" }}>
+          <strong>{tenantApplication.payment_type === "lunas" ? "Pelunasan" : Number(payment.payment_number) === 1 ? "DP" : `Cicilan ${Number(payment.payment_number) - 1}`}: kelebihan pembayaran +{formatRupiah(payment.payment_difference)}</strong>
+          <div>Nominal dibayar {formatRupiah(payment.amount)}; pembayaran tagihan {formatRupiah(payment.reconciliation.appliedAmount)}; sisa tagihan {formatRupiah(payment.remaining_balance)}.</div>
+          <div>Catatan: {payment.difference_reason}</div>
+        </Box>
+      ))}
       <Grid container mt={3} spacing={1}>
         {/* Foto KTP - hanya tampil sekali */}
         <Grid size={12} mt={3}>
@@ -928,5 +939,7 @@ const BuktiPembayaran = forwardRef(({ data }, ref) => {
     </Box>
   );
 });
+
+BuktiPembayaran.displayName = "BuktiPembayaran";
 
 export default BuktiPembayaran;

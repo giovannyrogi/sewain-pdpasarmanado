@@ -7,7 +7,7 @@ import { Icon } from "@iconify/react";
 import formatRupiah from "@/app/components/formatrupiah/page";
 import { formatNumber } from "@/app/utils/formatNumber";
 
-export const TENANT_REPORT_SCROLL_WIDTH = 2120;
+export const TENANT_REPORT_SCROLL_WIDTH = "max-content";
 export const TENANT_REPORT_PAGE_SIZE_OPTIONS = [5, 10, 20, 50];
 
 const moneyText = (value) => (
@@ -16,7 +16,10 @@ const moneyText = (value) => (
       fontSize: 12,
       fontWeight: 600,
       textAlign: "right",
-      letterSpacing: "1px",
+      // Nominal lengkap termasuk total harus tetap satu baris.
+      letterSpacing: 0,
+      whiteSpace: "nowrap",
+      fontVariantNumeric: "tabular-nums",
     }}
   >
     {value === "" || value === null || value === undefined
@@ -38,7 +41,10 @@ const otherAmountText = (value, record) => {
         fontSize: 12,
         fontWeight: 600,
         textAlign: "right",
-        letterSpacing: "1px",
+        // Nominal lengkap termasuk total harus tetap satu baris.
+      letterSpacing: 0,
+      whiteSpace: "nowrap",
+      fontVariantNumeric: "tabular-nums",
       }}
     >
       {displayText}
@@ -227,7 +233,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "Harga Sewa",
     dataIndex: "harga_m2",
-    width: 160,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.harga_m2 - b.harga_m2),
     render: moneyText,
@@ -235,7 +241,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "Kontrak Murni",
     dataIndex: "kontrak",
-    width: 170,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.kontrak - b.kontrak),
     render: moneyText,
@@ -243,7 +249,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "JTU",
     dataIndex: "jtu",
-    width: 140,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.jtu - b.jtu),
     render: moneyText,
@@ -251,7 +257,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "Kontrak + JTU",
     dataIndex: "total_kontrak_tanpa_ppn",
-    width: 180,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom(
       (a, b) => a.total_kontrak_tanpa_ppn - b.total_kontrak_tanpa_ppn,
@@ -261,7 +267,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "PPN 11%",
     dataIndex: "total_ppn",
-    width: 160,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.total_ppn - b.total_ppn),
     render: moneyText,
@@ -269,7 +275,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "Lainnya",
     dataIndex: "other_amount",
-    width: 150,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.other_amount - b.other_amount),
     render: otherAmountText,
@@ -277,7 +283,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "Total + PPN",
     dataIndex: "total_plus_ppn",
-    width: 170,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.total_plus_ppn - b.total_plus_ppn),
     render: moneyText,
@@ -285,7 +291,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "PPH 10%",
     dataIndex: "total_pph",
-    width: 160,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.total_pph - b.total_pph),
     render: moneyText,
@@ -293,7 +299,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
   {
     title: "Total Bersih",
     dataIndex: "total_after_pph_and_no_ppn",
-    width: 170,
+    width: 220,
     align: "right",
     sorter: keepTotalAtBottom(
       (a, b) => a.total_after_pph_and_no_ppn - b.total_after_pph_and_no_ppn,

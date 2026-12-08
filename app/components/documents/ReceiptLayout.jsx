@@ -119,6 +119,8 @@ const ReceiptLayout = ({
     paymentAmount: receipt?.amount || payment.payment_amount || payment.amount,
     contractAmount,
     ppnAmount,
+    paymentDifference: !isPph && !isLandPermit ? payment.payment_difference : undefined,
+    jtuAmount: !isPph && !isLandPermit && payment.payment_difference != null && tenant.payment_type === "lunas" ? tenant.admin_fee : 0,
   });
   const showOtherAmount =
     isInstallmentPayment &&
@@ -319,7 +321,8 @@ const ReceiptLayout = ({
               }}
             >
               <HeaderText sx={{ lineHeight: 2 }}>
-                No. Bukti : {receipt?.receipt_number || ""}
+                No. Bukti : 
+                {/* No. Bukti : {receipt?.receipt_number || ""} */}
               </HeaderText>
               <HeaderText sx={{ lineHeight: 2 }}>
                 Tanggal :{" "}
@@ -414,6 +417,8 @@ const ReceiptLayout = ({
                       : ""}
                   </Text>
                   <Text>PPN 11%</Text>
+                  {reconciledPayment.jtuAmount > 0 && <Text>Administrasi</Text>}
+                  {reconciledPayment.differenceAmount > 0 && <Text>Kelebihan pembayaran</Text>}
                   {showOtherAmount && <Text>Lainnya</Text>}
                   <Text>{paymentLabel}</Text>
                 </>
@@ -469,6 +474,8 @@ const ReceiptLayout = ({
                       {formatRupiah(reconciledPayment.otherAmount, "hideRp")}
                     </HeaderText>
                   )}
+                  {reconciledPayment.jtuAmount > 0 && <HeaderText sx={{ lineHeight: 2.15 }}>{formatRupiah(reconciledPayment.jtuAmount, "hideRp")}</HeaderText>}
+                  {reconciledPayment.differenceAmount > 0 && <HeaderText sx={{ lineHeight: 2.15 }}>{formatRupiah(reconciledPayment.differenceAmount, "hideRp")}</HeaderText>}
                 </>
               )}
             </Grid>

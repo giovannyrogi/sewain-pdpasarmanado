@@ -1,5 +1,7 @@
 import pool from "@/lib/dbConfig";
 import { requireAuthenticatedUser } from "@/app/utils/auth";
+import { loadDashboardIncome } from "@/app/utils/dashboardIncome";
+import { dashboardDueCandidatesSql, effectiveRenewalSql } from "@/app/utils/dashboardQueries";
 
 const ROLES = {
   SUPERADMIN: 1,
@@ -59,74 +61,6 @@ const resolveDashboardAccess = (roleId) => ({
   canSeeLatestPaymentOnly: roleId === ROLES.DIVISI_KEUANGAN,
 });
 
-const queryIncomeChart = ({ period, year, month }) => {
-  if (period === "month") {
-    return {
-      text: `
-        WITH days AS (
-          SELECT generate_series(
-            make_date($1::int, $2::int, 1),
-            (make_date($1::int, $2::int, 1) + INTERVAL '1 month - 1 day')::date,
-            INTERVAL '1 day'
-          )::date AS bucket_date
-        ),
-        payment_totals AS (
-          SELECT
-            payment_date::date AS bucket_date,
-            SUM(amount)::numeric AS total_with_tax,
-            SUM(amount - COALESCE(ppn_amount, 0))::numeric AS total_without_tax
-          FROM payments
-          WHERE approval_status = 'approved'
-            AND payment_date >= make_date($1::int, $2::int, 1)
-            AND payment_date < make_date($1::int, $2::int, 1) + INTERVAL '1 month'
-          GROUP BY payment_date::date
-        )
-        SELECT
-          EXTRACT(DAY FROM d.bucket_date)::int AS bucket_number,
-          d.bucket_date::date AS bucket_date,
-          TO_CHAR(d.bucket_date, 'DD') AS label,
-          TO_CHAR(d.bucket_date, 'FMDay, DD Mon YYYY') AS tooltip_label,
-          COALESCE(pt.total_with_tax, 0)::float AS total_with_tax,
-          COALESCE(pt.total_without_tax, 0)::float AS total_without_tax
-        FROM days d
-        LEFT JOIN payment_totals pt ON pt.bucket_date = d.bucket_date
-        ORDER BY d.bucket_date ASC
-      `,
-      values: [year, month],
-    };
-  }
-
-  return {
-    text: `
-      WITH months AS (
-        SELECT generate_series(1, 12)::int AS bucket_number
-      ),
-      payment_totals AS (
-        SELECT
-          EXTRACT(MONTH FROM payment_date)::int AS bucket_number,
-          SUM(amount)::numeric AS total_with_tax,
-          SUM(amount - COALESCE(ppn_amount, 0))::numeric AS total_without_tax
-        FROM payments
-        WHERE approval_status = 'approved'
-          AND payment_date >= make_date($1::int, 1, 1)
-          AND payment_date < make_date($1::int + 1, 1, 1)
-        GROUP BY EXTRACT(MONTH FROM payment_date)::int
-      )
-      SELECT
-        m.bucket_number,
-        make_date($1::int, m.bucket_number, 1)::date AS bucket_date,
-        TO_CHAR(make_date($1::int, m.bucket_number, 1), 'Mon') AS label,
-        TO_CHAR(make_date($1::int, m.bucket_number, 1), 'FMMonth YYYY') AS tooltip_label,
-        COALESCE(pt.total_with_tax, 0)::float AS total_with_tax,
-        COALESCE(pt.total_without_tax, 0)::float AS total_without_tax
-      FROM months m
-      LEFT JOIN payment_totals pt ON pt.bucket_number = m.bucket_number
-      ORDER BY m.bucket_number ASC
-    `,
-    values: [year],
-  };
-};
-
 export async function GET(request) {
   try {
     const { user, response } = await requireAuthenticatedUser();
@@ -138,7 +72,6 @@ export async function GET(request) {
     const month = clampMonth(searchParams.get("month"));
     const roleId = Number(user.role_id);
     const access = resolveDashboardAccess(roleId);
-    const incomeChart = queryIncomeChart({ period, year, month });
 
     const summaryQuery = `
       WITH terminated AS (
@@ -153,10 +86,9 @@ export async function GET(request) {
               AND ta.document_number IS NOT NULL
               AND t.tenant_application_id IS NULL
               AND NOT EXISTS (
-                SELECT 1
-                FROM tenant_application child
-                WHERE child.renewal_of = ta.id
+                ${effectiveRenewalSql}
               )
+              AND ta.start_date::date <= CURRENT_DATE
               AND ta.end_date::date >= CURRENT_DATE
           )::int AS active,
           COUNT(*) FILTER (
@@ -164,9 +96,7 @@ export async function GET(request) {
               AND ta.document_number IS NOT NULL
               AND t.tenant_application_id IS NULL
               AND NOT EXISTS (
-                SELECT 1
-                FROM tenant_application child
-                WHERE child.renewal_of = ta.id
+                ${effectiveRenewalSql}
               )
               AND ta.end_date::date < CURRENT_DATE
           )::int AS expired,
@@ -197,50 +127,7 @@ export async function GET(request) {
           COUNT(*) FILTER (WHERE approval_status = 'rejected')::int AS rejected
         FROM tenant_early_terminations
       ),
-      current_income AS (
-        SELECT
-          COALESCE(SUM(amount), 0)::float AS with_tax,
-          COALESCE(SUM(amount - COALESCE(ppn_amount, 0)), 0)::float AS without_tax
-        FROM payments
-        WHERE approval_status = 'approved'
-          AND payment_date >= date_trunc('month', CURRENT_DATE)
-          AND payment_date < date_trunc('month', CURRENT_DATE) + INTERVAL '1 month'
-      ),
-      due_candidates AS (
-        SELECT
-          next_payment.next_payment_number,
-          CASE
-            WHEN ta.payment_type = 'cicilan' AND next_payment.next_payment_number <= 2 THEN ta.estimated_installment_1_date
-            WHEN ta.payment_type = 'cicilan' AND next_payment.next_payment_number = 3 THEN ta.estimated_installment_2_date
-            WHEN ta.payment_type = 'cicilan' AND next_payment.next_payment_number = 4 THEN ta.estimated_installment_3_date
-            ELSE NULL
-          END AS due_date
-        FROM tenant_application ta
-        LEFT JOIN terminated t ON t.tenant_application_id = ta.id
-        LEFT JOIN LATERAL (
-          SELECT COALESCE(MAX(p.payment_number), 0) + 1 AS next_payment_number
-          FROM payments p
-          WHERE p.tenant_application_id = ta.id
-            AND p.approval_status = 'approved'
-        ) next_payment ON TRUE
-        WHERE ta.approval_status = 'approved'
-          AND ta.payment_type = 'cicilan'
-          AND COALESCE(ta.is_fully_paid, false) = false
-          AND t.tenant_application_id IS NULL
-          AND next_payment.next_payment_number <= 4
-          AND NOT EXISTS (
-            SELECT 1
-            FROM tenant_application child
-            WHERE child.renewal_of = ta.id
-              AND child.approval_status = 'approved'
-          )
-          AND NOT EXISTS (
-            SELECT 1
-            FROM payments pending_payment
-            WHERE pending_payment.tenant_application_id = ta.id
-              AND pending_payment.approval_status IN ('proses', 'rejected')
-          )
-      ),
+      due_candidates AS (${dashboardDueCandidatesSql}),
       payment_due AS (
         SELECT
           COUNT(*) FILTER (WHERE due_date::date < CURRENT_DATE)::int AS overdue,
@@ -259,10 +146,9 @@ export async function GET(request) {
           AND ta.document_number IS NOT NULL
           AND t.tenant_application_id IS NULL
           AND NOT EXISTS (
-            SELECT 1
-            FROM tenant_application child
-            WHERE child.renewal_of = ta.id
+            ${effectiveRenewalSql}
           )
+          AND ta.start_date::date <= CURRENT_DATE
           AND ta.end_date::date BETWEEN CURRENT_DATE AND CURRENT_DATE + ($2::int * INTERVAL '1 day')
       ),
       contracts_created AS (
@@ -274,12 +160,11 @@ export async function GET(request) {
         'rooms', row_to_json(rooms_status),
         'applications', row_to_json(application_status),
         'terminations', row_to_json(termination_status),
-        'income', row_to_json(current_income),
         'payments', row_to_json(payment_due),
         'expiringContracts', (SELECT total FROM expiring_contracts),
         'contractsCreated', (SELECT total FROM contracts_created)
       ) AS data
-      FROM contract_status, rooms_status, application_status, termination_status, current_income, payment_due
+      FROM contract_status, rooms_status, application_status, termination_status, payment_due
     `;
 
     const tenantApprovalQueueQuery = `
@@ -365,61 +250,7 @@ export async function GET(request) {
     `;
 
     const duePaymentsQuery = `
-      WITH terminated AS (
-        SELECT tenant_application_id
-        FROM tenant_early_terminations
-        WHERE approval_status = 'approved' AND is_terminated = true
-      ),
-      due_candidates AS (
-        SELECT
-          ta.id AS tenant_application_id,
-          ta.document_number,
-          ta.current_payment_step,
-          ta.remaining_payment,
-          ta.payment_type,
-          next_payment.next_payment_number,
-          CASE
-            WHEN next_payment.next_payment_number <= 1 THEN 'Uang Muka'
-            ELSE CONCAT('Cicilan ', next_payment.next_payment_number - 1)
-          END AS payment_step_label,
-          ti.full_name AS tenant_name,
-          l.location_name,
-          r.room_number,
-          CASE
-            WHEN ta.payment_type = 'cicilan' AND next_payment.next_payment_number <= 2 THEN ta.estimated_installment_1_date
-            WHEN ta.payment_type = 'cicilan' AND next_payment.next_payment_number = 3 THEN ta.estimated_installment_2_date
-            WHEN ta.payment_type = 'cicilan' AND next_payment.next_payment_number = 4 THEN ta.estimated_installment_3_date
-            ELSE NULL
-          END AS due_date
-        FROM tenant_application ta
-        JOIN tenant_identities ti ON ti.id = ta.tenant_identity_id
-        JOIN locations l ON l.id = ta.location_id
-        JOIN rooms r ON r.id = ta.room_id
-        LEFT JOIN terminated t ON t.tenant_application_id = ta.id
-        LEFT JOIN LATERAL (
-          SELECT COALESCE(MAX(p.payment_number), 0) + 1 AS next_payment_number
-          FROM payments p
-          WHERE p.tenant_application_id = ta.id
-            AND p.approval_status = 'approved'
-        ) next_payment ON TRUE
-        WHERE ta.approval_status = 'approved'
-          AND ta.payment_type = 'cicilan'
-          AND COALESCE(ta.is_fully_paid, false) = false
-          AND t.tenant_application_id IS NULL
-          AND next_payment.next_payment_number <= 4
-          AND NOT EXISTS (
-            SELECT 1
-            FROM tenant_application child
-            WHERE child.renewal_of = ta.id
-              AND child.approval_status = 'approved'
-          )
-          AND NOT EXISTS (
-            SELECT 1
-            FROM payments pending_payment
-            WHERE pending_payment.tenant_application_id = ta.id
-              AND pending_payment.approval_status IN ('proses', 'rejected')
-          )
-      )
+      WITH due_candidates AS (${dashboardDueCandidatesSql})
       , classified AS (
         SELECT
           *,
@@ -435,6 +266,8 @@ export async function GET(request) {
       ranked AS (
         SELECT
           *,
+          -- Hitung seluruh antrean sebelum membatasi enam item yang ditampilkan.
+          COUNT(*) OVER (PARTITION BY due_status)::int AS category_total,
           ROW_NUMBER() OVER (
             PARTITION BY due_status
             ORDER BY
@@ -445,8 +278,7 @@ export async function GET(request) {
         FROM classified
       )
       SELECT
-        *,
-        COUNT(*) OVER (PARTITION BY due_status)::int AS category_total
+        *
       FROM ranked
       WHERE category_rank <= $2
       ORDER BY
@@ -483,10 +315,9 @@ export async function GET(request) {
           AND ta.document_number IS NOT NULL
           AND t.tenant_application_id IS NULL
           AND NOT EXISTS (
-            SELECT 1
-            FROM tenant_application child
-            WHERE child.renewal_of = ta.id
+            ${effectiveRenewalSql}
           )
+          AND ta.start_date::date <= CURRENT_DATE
           AND (
             ta.end_date::date < CURRENT_DATE
             OR ta.end_date::date BETWEEN CURRENT_DATE AND CURRENT_DATE + ($1::int * INTERVAL '1 day')
@@ -495,6 +326,8 @@ export async function GET(request) {
       ranked AS (
         SELECT
           *,
+          -- Jumlah kategori bukan hanya jumlah item pada halaman ringkas.
+          COUNT(*) OVER (PARTITION BY contract_status)::int AS category_total,
           ROW_NUMBER() OVER (
             PARTITION BY contract_status
             ORDER BY
@@ -505,8 +338,7 @@ export async function GET(request) {
         FROM classified
       )
       SELECT
-        *,
-        COUNT(*) OVER (PARTITION BY contract_status)::int AS category_total
+        *
       FROM ranked
       WHERE category_rank <= $2
       ORDER BY
@@ -589,7 +421,7 @@ export async function GET(request) {
       recentActivity,
     ] = await Promise.all([
       pool.query(summaryQuery, [DUE_PAYMENT_DAYS, EXPIRING_CONTRACT_DAYS]),
-      pool.query(incomeChart.text, incomeChart.values),
+      loadDashboardIncome(pool, { period, year, month }),
       access.canSeeTenantApprovalQueue
         ? pool.query(tenantApprovalQueueQuery, [LIST_LIMIT, roleId])
         : Promise.resolve({ rows: [{ total: 0, items: [] }] }),
@@ -632,7 +464,7 @@ export async function GET(request) {
           },
           access,
           filters: { period, year, month },
-          summary: summary.rows[0]?.data || {},
+          summary: { ...summary.rows[0]?.data, income: chart.totals },
           incomeChart: chart.rows,
           queues: {
             tenantApproval: {

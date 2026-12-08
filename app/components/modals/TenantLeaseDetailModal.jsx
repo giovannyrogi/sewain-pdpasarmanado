@@ -30,7 +30,8 @@ import {
 
 const emptyValue = "-";
 
-const formatDate = (value) => (value ? moment(value).format("YYYY/MM/DD") : emptyValue);
+const formatDate = (value) =>
+  value ? moment(value).format("YYYY/MM/DD") : emptyValue;
 
 /**
  * Mengubah nilai kosong menjadi tanda strip agar tampilan detail konsisten.
@@ -46,7 +47,9 @@ const displayValue = (value) => {
  * yang tampil di modal tetap mudah dipahami pengguna operasional.
  */
 const getRoomPriceTypeLabel = (priceType) => {
-  const normalizedPriceType = String(priceType || "").trim().toLowerCase();
+  const normalizedPriceType = String(priceType || "")
+    .trim()
+    .toLowerCase();
 
   if (normalizedPriceType === "harga_tetap") return "Harga Tetap";
   if (normalizedPriceType === "harga_per_meter") return "Harga per Meter";
@@ -55,7 +58,9 @@ const getRoomPriceTypeLabel = (priceType) => {
 };
 
 const getRoomPriceValueLabel = (priceType) => {
-  const normalizedPriceType = String(priceType || "").trim().toLowerCase();
+  const normalizedPriceType = String(priceType || "")
+    .trim()
+    .toLowerCase();
   return normalizedPriceType === "harga_tetap"
     ? "Harga Tetap Ruangan"
     : "Harga Ruangan / m²";
@@ -139,7 +144,12 @@ function DetailSection({ icon, title, description, children }) {
 
   return (
     <Box sx={{ mt: { xs: 3, sm: 3.25 } }}>
-      <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1.25 }}>
+      <Stack
+        direction="row"
+        spacing={1.2}
+        alignItems="center"
+        sx={{ mb: 1.25 }}
+      >
         <Box
           sx={{
             width: 30,
@@ -171,7 +181,9 @@ function DetailSection({ icon, title, description, children }) {
           )}
         </Box>
       </Stack>
-      <Divider sx={{ borderColor: alpha(theme.palette.primary.main, 0.62), mb: 1.75 }} />
+      <Divider
+        sx={{ borderColor: alpha(theme.palette.primary.main, 0.62), mb: 1.75 }}
+      />
       {children}
     </Box>
   );
@@ -238,8 +250,7 @@ export default function TenantLeaseDetailModal({
   const ktpImageUrl = getUploadApiUrl(selectedData?.ktp_file_path);
   const statementFileUrl = getUploadApiUrl(selectedData?.statement_file_path);
   const proofFileUrl = getUploadApiUrl(paymentContext?.proof_file_path);
-  const resolvedStatus =
-    selectedData?.status || selectedData?.approval_status;
+  const resolvedStatus = selectedData?.status || selectedData?.approval_status;
   const normalizedStatus = String(resolvedStatus || "").toLowerCase();
   const isFinalStatus = ["approved", "rejected"].includes(normalizedStatus);
   const showApproveButton = canApprove && !isFinalStatus;
@@ -248,10 +259,15 @@ export default function TenantLeaseDetailModal({
   const reconciledPaymentContext = paymentContext
     ? buildReconciledPaymentBreakdown({
         paymentType: selectedData?.payment_type,
-        paymentAmount:
-          paymentContext?.payment_amount || paymentContext?.amount,
+        paymentAmount: paymentContext?.payment_amount || paymentContext?.amount,
         contractAmount: paymentContext?.contract_amount,
         ppnAmount: paymentContext?.ppn_amount,
+        paymentDifference: paymentContext?.payment_difference,
+        jtuAmount:
+          paymentContext?.payment_difference != null &&
+          selectedData?.payment_type === "lunas"
+            ? selectedData?.admin_fee
+            : 0,
       })
     : null;
   const showPaymentOtherAmount = hasReconciliationOtherAmount(
@@ -333,7 +349,9 @@ export default function TenantLeaseDetailModal({
               alignItems={{ xs: "flex-start", md: "center" }}
             >
               <Box sx={{ minWidth: 0 }}>
-                <Typography sx={{ fontSize: { xs: 20, sm: 24 }, fontWeight: 700 }}>
+                <Typography
+                  sx={{ fontSize: { xs: 20, sm: 24 }, fontWeight: 700 }}
+                >
                   {displayValue(selectedData?.tenant_name)}
                 </Typography>
                 <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
@@ -389,7 +407,10 @@ export default function TenantLeaseDetailModal({
                     spacing={0.8}
                     sx={{ height: "100%", color: theme.ui?.mutedText }}
                   >
-                    <Icon icon="solar:gallery-remove-bold-duotone" fontSize={28} />
+                    <Icon
+                      icon="solar:gallery-remove-bold-duotone"
+                      fontSize={28}
+                    />
                     <Typography sx={{ fontSize: 12, fontWeight: 700 }}>
                       Tidak ada foto KTP
                     </Typography>
@@ -405,15 +426,71 @@ export default function TenantLeaseDetailModal({
             description="Lokasi, ukuran ruangan, harga dasar, dan masa berlaku kontrak."
           >
             <Grid container spacing={1.25}>
-              <InfoTile icon="solar:map-point-bold-duotone" label="Nama Lokasi" value={displayValue(selectedData?.location_name)} />
-              <InfoTile icon="solar:layers-bold-duotone" label="Lantai" value={displayValue(selectedData?.floor)} />
-              <InfoTile icon="cil:room" label="Ruangan" value={selectedData?.room_number ? `No. ${selectedData.room_number}` : emptyValue} />
-              <InfoTile icon="solar:ruler-bold-duotone" label="Panjang" value={selectedData?.room_length ? `${formatNumber(selectedData.room_length)} M` : emptyValue} />
-              <InfoTile icon="solar:ruler-cross-pen-bold-duotone" label="Lebar" value={selectedData?.room_width ? `${formatNumber(selectedData.room_width)} M` : emptyValue} />
-              <InfoTile icon="solar:widget-5-bold-duotone" label="Luas" value={selectedData?.room_area ? `${formatNumber(selectedData.room_area)} m²` : emptyValue} />
-              <InfoTile icon="solar:tag-price-bold-duotone" label="Jenis Harga" value={getRoomPriceTypeLabel(selectedData?.price_type)} />
-              <InfoTile icon="solar:tag-price-bold-duotone" label={getRoomPriceValueLabel(selectedData?.price_type)} value={selectedData?.price_per_m2 ? formatRupiah(selectedData.price_per_m2) : emptyValue} />
-              <InfoTile icon="solar:calendar-add-bold-duotone" label="Tanggal Dibuat" value={formatDate(selectedData?.created_at)} />
+              <InfoTile
+                icon="solar:map-point-bold-duotone"
+                label="Nama Lokasi"
+                value={displayValue(selectedData?.location_name)}
+              />
+              <InfoTile
+                icon="solar:layers-bold-duotone"
+                label="Lantai"
+                value={displayValue(selectedData?.floor)}
+              />
+              <InfoTile
+                icon="cil:room"
+                label="Ruangan"
+                value={
+                  selectedData?.room_number
+                    ? `No. ${selectedData.room_number}`
+                    : emptyValue
+                }
+              />
+              <InfoTile
+                icon="solar:ruler-bold-duotone"
+                label="Panjang"
+                value={
+                  selectedData?.room_length
+                    ? `${formatNumber(selectedData.room_length)} M`
+                    : emptyValue
+                }
+              />
+              <InfoTile
+                icon="solar:ruler-cross-pen-bold-duotone"
+                label="Lebar"
+                value={
+                  selectedData?.room_width
+                    ? `${formatNumber(selectedData.room_width)} M`
+                    : emptyValue
+                }
+              />
+              <InfoTile
+                icon="solar:widget-5-bold-duotone"
+                label="Luas"
+                value={
+                  selectedData?.room_area
+                    ? `${formatNumber(selectedData.room_area)} m²`
+                    : emptyValue
+                }
+              />
+              <InfoTile
+                icon="solar:tag-price-bold-duotone"
+                label="Jenis Harga"
+                value={getRoomPriceTypeLabel(selectedData?.price_type)}
+              />
+              <InfoTile
+                icon="solar:tag-price-bold-duotone"
+                label={getRoomPriceValueLabel(selectedData?.price_type)}
+                value={
+                  selectedData?.price_per_m2
+                    ? formatRupiah(selectedData.price_per_m2)
+                    : emptyValue
+                }
+              />
+              <InfoTile
+                icon="solar:calendar-add-bold-duotone"
+                label="Tanggal Dibuat"
+                value={formatDate(selectedData?.created_at)}
+              />
               <InfoTile
                 icon="solar:calendar-date-bold-duotone"
                 label="Masa Berlaku"
@@ -462,15 +539,51 @@ export default function TenantLeaseDetailModal({
                     : "rgba(17,24,39,0.025)",
               }}
             >
-              <MoneyRow label="Tipe Pembayaran" value={selectedData?.payment_type === "cicilan" ? "Cicilan" : "Lunas"} />
+              <MoneyRow
+                label="Tipe Pembayaran"
+                value={
+                  selectedData?.payment_type === "cicilan" ? "Cicilan" : "Lunas"
+                }
+              />
               {!showTerminationDetail && (
-                <MoneyRow label="Harga Sewa per Tahun" value={paymentDetail.annualRoomRent ? formatRupiah(paymentDetail.annualRoomRent) : emptyValue} />
+                <MoneyRow
+                  label="Harga Sewa per Tahun"
+                  value={
+                    paymentDetail.annualRoomRent
+                      ? formatRupiah(paymentDetail.annualRoomRent)
+                      : emptyValue
+                  }
+                />
               )}
-              <MoneyRow label="Durasi Sewa" value={`${paymentDetail.leaseDurationYears} Tahun`} />
-              <MoneyRow label="Total Sewa Kontrak Ruangan" value={paymentDetail.totalSewaKontrakRuangan ? formatRupiah(paymentDetail.totalSewaKontrakRuangan) : emptyValue} />
-              <MoneyRow label="Iuran Jasa Administrasi" value={formatRupiah(selectedData?.admin_fee || 0)} />
-              <MoneyRow label="PPN 11%" value={formatRupiah(paymentDetail.totalPPN || 0)} />
-              <MoneyRow label="Total Pembayaran" value={paymentDetail.totalPayment ? formatRupiah(paymentDetail.totalPayment) : emptyValue} strong />
+              <MoneyRow
+                label="Durasi Sewa"
+                value={`${paymentDetail.leaseDurationYears} Tahun`}
+              />
+              <MoneyRow
+                label="Total Sewa Kontrak Ruangan"
+                value={
+                  paymentDetail.totalSewaKontrakRuangan
+                    ? formatRupiah(paymentDetail.totalSewaKontrakRuangan)
+                    : emptyValue
+                }
+              />
+              <MoneyRow
+                label="Iuran Jasa Administrasi"
+                value={formatRupiah(selectedData?.admin_fee || 0)}
+              />
+              <MoneyRow
+                label="PPN 11%"
+                value={formatRupiah(paymentDetail.totalPPN || 0)}
+              />
+              <MoneyRow
+                label="Total Pembayaran"
+                value={
+                  paymentDetail.totalPayment
+                    ? formatRupiah(paymentDetail.totalPayment)
+                    : emptyValue
+                }
+                strong
+              />
             </Box>
           </DetailSection>
 
@@ -494,10 +607,39 @@ export default function TenantLeaseDetailModal({
                           : "rgba(17,24,39,0.025)",
                     }}
                   >
-                    <MoneyRow label="Uang Muka (DP)" value={paymentDetail.downPayment ? formatRupiah(paymentDetail.downPayment) : emptyValue} />
-                    <MoneyRow label="Nilai Kontrak" value={paymentDetail.nilaiKontrak ? formatRupiah(paymentDetail.nilaiKontrak) : emptyValue} />
-                    <MoneyRow label="PPN 11%" value={paymentDetail.PPNDownPayment ? formatRupiah(paymentDetail.PPNDownPayment) : emptyValue} />
-                    <MoneyRow label="Sisa Pembayaran" value={paymentDetail.remainingPayment ? formatRupiah(paymentDetail.remainingPayment) : emptyValue} strong />
+                    <MoneyRow
+                      label="Uang Muka (DP)"
+                      value={
+                        paymentDetail.downPayment
+                          ? formatRupiah(paymentDetail.downPayment)
+                          : emptyValue
+                      }
+                    />
+                    <MoneyRow
+                      label="Nilai Kontrak"
+                      value={
+                        paymentDetail.nilaiKontrak
+                          ? formatRupiah(paymentDetail.nilaiKontrak)
+                          : emptyValue
+                      }
+                    />
+                    <MoneyRow
+                      label="PPN 11%"
+                      value={
+                        paymentDetail.PPNDownPayment
+                          ? formatRupiah(paymentDetail.PPNDownPayment)
+                          : emptyValue
+                      }
+                    />
+                    <MoneyRow
+                      label="Sisa Pembayaran"
+                      value={
+                        paymentDetail.remainingPayment
+                          ? formatRupiah(paymentDetail.remainingPayment)
+                          : emptyValue
+                      }
+                      strong
+                    />
                   </Box>
                 </Grid>
 
@@ -515,15 +657,30 @@ export default function TenantLeaseDetailModal({
                     }}
                   >
                     {installments
-                      .slice(0, Number(selectedData?.current_tenor || installments.length))
+                      .slice(
+                        0,
+                        Number(
+                          selectedData?.current_tenor || installments.length,
+                        ),
+                      )
                       .map((item) => (
                         <MoneyRow
                           key={item.label}
                           label={item.label}
-                          value={item.amount ? formatRupiah(item.amount) : emptyValue}
+                          value={
+                            item.amount ? formatRupiah(item.amount) : emptyValue
+                          }
                         />
                       ))}
-                    <MoneyRow label="Total Cicilan" value={paymentDetail.totalInstallment ? formatRupiah(paymentDetail.totalInstallment) : emptyValue} strong />
+                    <MoneyRow
+                      label="Total Cicilan"
+                      value={
+                        paymentDetail.totalInstallment
+                          ? formatRupiah(paymentDetail.totalInstallment)
+                          : emptyValue
+                      }
+                      strong
+                    />
                   </Box>
                 </Grid>
               </Grid>
@@ -546,7 +703,9 @@ export default function TenantLeaseDetailModal({
                 <InfoTile
                   icon="solar:user-check-bold-duotone"
                   label="Dibuat Oleh"
-                  value={displayValue(selectedData?.termination_processed_by_full_name)}
+                  value={displayValue(
+                    selectedData?.termination_processed_by_full_name,
+                  )}
                 />
                 <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                   <Box
@@ -574,7 +733,10 @@ export default function TenantLeaseDetailModal({
                           bgcolor: alpha(theme.palette.primary.main, 0.12),
                         }}
                       >
-                        <Icon icon="solar:file-download-bold-duotone" fontSize={18} />
+                        <Icon
+                          icon="solar:file-download-bold-duotone"
+                          fontSize={18}
+                        />
                       </Box>
                       <Box sx={{ minWidth: 0 }}>
                         <Typography
@@ -589,7 +751,13 @@ export default function TenantLeaseDetailModal({
                         {selectedData?.statement_file_path ? (
                           <Button
                             size="small"
-                            onClick={() => window.open(statementFileUrl, "_blank", "noopener,noreferrer")}
+                            onClick={() =>
+                              window.open(
+                                statementFileUrl,
+                                "_blank",
+                                "noopener,noreferrer",
+                              )
+                            }
                             sx={{
                               minWidth: 0,
                               p: 0,
@@ -602,7 +770,9 @@ export default function TenantLeaseDetailModal({
                             Lihat Surat
                           </Button>
                         ) : (
-                          <Typography sx={{ fontSize: 13, fontWeight: 700, mt: 0.25 }}>
+                          <Typography
+                            sx={{ fontSize: 13, fontWeight: 700, mt: 0.25 }}
+                          >
                             Belum ada surat
                           </Typography>
                         )}
@@ -634,17 +804,29 @@ export default function TenantLeaseDetailModal({
                 <InfoTile
                   icon="solar:wallet-bold-duotone"
                   label="Nominal Dibayar"
-                  value={reconciledPaymentContext?.paymentAmount ? formatRupiah(reconciledPaymentContext.paymentAmount) : emptyValue}
+                  value={
+                    reconciledPaymentContext?.paymentAmount
+                      ? formatRupiah(reconciledPaymentContext.paymentAmount)
+                      : emptyValue
+                  }
                 />
                 <InfoTile
                   icon="solar:document-add-bold-duotone"
                   label="Nilai Kontrak"
-                  value={reconciledPaymentContext?.contractAmount ? formatRupiah(reconciledPaymentContext.contractAmount) : emptyValue}
+                  value={
+                    reconciledPaymentContext?.contractAmount
+                      ? formatRupiah(reconciledPaymentContext.contractAmount)
+                      : emptyValue
+                  }
                 />
                 <InfoTile
                   icon="solar:bill-list-bold-duotone"
                   label="PPN Pembayaran"
-                  value={reconciledPaymentContext?.ppnAmount ? formatRupiah(reconciledPaymentContext.ppnAmount) : emptyValue}
+                  value={
+                    reconciledPaymentContext?.ppnAmount
+                      ? formatRupiah(reconciledPaymentContext.ppnAmount)
+                      : emptyValue
+                  }
                 />
                 {showPaymentOtherAmount && (
                   <InfoTile
@@ -653,15 +835,20 @@ export default function TenantLeaseDetailModal({
                     value={formatRupiah(reconciledPaymentContext.otherAmount)}
                   />
                 )}
+
                 <InfoTile
                   icon="solar:money-bag-bold-duotone"
                   label="Sisa Tagihan"
                   value={
-                    paymentContext?.remaining_balance !== undefined && paymentContext?.remaining_balance !== null
-                      ? formatRupiah(roundCurrency(paymentContext.remaining_balance))
+                    paymentContext?.remaining_balance !== undefined &&
+                    paymentContext?.remaining_balance !== null
+                      ? formatRupiah(
+                          roundCurrency(paymentContext.remaining_balance),
+                        )
                       : emptyValue
                   }
                 />
+
                 <Grid size={{ xs: 12 }}>
                   <Box
                     sx={{
@@ -680,7 +867,12 @@ export default function TenantLeaseDetailModal({
                       justifyContent="space-between"
                       spacing={1.25}
                     >
-                      <Stack direction="row" spacing={1.2} alignItems="center" sx={{ minWidth: 0 }}>
+                      <Stack
+                        direction="row"
+                        spacing={1.2}
+                        alignItems="center"
+                        sx={{ minWidth: 0 }}
+                      >
                         <Box
                           sx={{
                             width: 34,
@@ -693,22 +885,33 @@ export default function TenantLeaseDetailModal({
                             bgcolor: alpha(theme.palette.primary.main, 0.12),
                           }}
                         >
-                          <Icon icon="solar:file-check-bold-duotone" fontSize={18} />
+                          <Icon
+                            icon="solar:file-check-bold-duotone"
+                            fontSize={18}
+                          />
                         </Box>
                         <Box sx={{ minWidth: 0 }}>
-                          <Typography sx={{ fontSize: 12, fontWeight: 700, color: theme.ui?.mutedText }}>
+                          <Typography
+                            sx={{
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: theme.ui?.mutedText,
+                            }}
+                          >
                             Bukti Transfer
                           </Typography>
                           <Typography
                             sx={{
-                              fontSize: 13,
-                              fontWeight: 700,
+                              fontSize: 12,
+                              fontWeight: 500,
                               overflow: "hidden",
                               textOverflow: "ellipsis",
                               whiteSpace: "nowrap",
                             }}
                           >
-                            {paymentContext?.proof_file_path ? "Dokumen bukti pembayaran tersedia" : "Belum ada bukti pembayaran"}
+                            {paymentContext?.proof_file_path
+                              ? "Dokumen bukti pembayaran tersedia"
+                              : "Belum ada bukti pembayaran"}
                           </Typography>
                         </Box>
                       </Stack>
@@ -738,6 +941,44 @@ export default function TenantLeaseDetailModal({
                   </Box>
                 </Grid>
 
+                {Number(paymentContext?.payment_difference) > 0 && (
+                  <Grid size={{ xs: 12 }}>
+                    <Box
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2,
+                        border: `1px solid ${theme.ui?.dashboardCardBorder || theme.palette.divider}`,
+                        bgcolor:
+                          theme.palette.mode === "dark"
+                            ? "rgba(255,255,255,0.035)"
+                            : "rgba(17,24,39,0.025)",
+                      }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography
+                          sx={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: theme.ui?.mutedText,
+                          }}
+                        >
+                          Catatan Pembayaran
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontSize: 12,
+                            fontWeight: 500,
+                            whiteSpace: "pre-line",
+                            wordBreak: "break-word",
+                          }}
+                        >
+                          {paymentContext.difference_reason}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Grid>
+                )}
+
                 {paymentHistory.length > 0 && (
                   <Grid size={{ xs: 12 }}>
                     <Box
@@ -751,7 +992,9 @@ export default function TenantLeaseDetailModal({
                             : "rgba(17,24,39,0.025)",
                       }}
                     >
-                      <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.75 }}>
+                      <Typography
+                        sx={{ fontSize: 13, fontWeight: 700, mb: 0.75 }}
+                      >
                         Riwayat Pembayaran Sebelumnya
                       </Typography>
                       {paymentHistory.map((payment, index) => {
@@ -759,11 +1002,16 @@ export default function TenantLeaseDetailModal({
                           Number(payment.payment_number) === 1
                             ? "Uang Muka (DP)"
                             : `Cicilan ${Number(payment.payment_number || index + 1) - 1}`;
-                        const previousProofUrl = getUploadApiUrl(payment.proof_file_path);
+                        const previousProofUrl = getUploadApiUrl(
+                          payment.proof_file_path,
+                        );
 
                         return (
                           <Stack
-                            key={payment.payment_id || `${payment.payment_number}-${index}`}
+                            key={
+                              payment.payment_id ||
+                              `${payment.payment_number}-${index}`
+                            }
                             direction={{ xs: "column", sm: "row" }}
                             justifyContent="space-between"
                             alignItems={{ xs: "flex-start", sm: "center" }}
@@ -774,11 +1022,22 @@ export default function TenantLeaseDetailModal({
                             }}
                           >
                             <Box sx={{ minWidth: 0 }}>
-                              <Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>
-                                {previousLabel} - {formatDate(payment.payment_date)}
+                              <Typography
+                                sx={{ fontSize: 12.5, fontWeight: 700 }}
+                              >
+                                {previousLabel} -{" "}
+                                {formatDate(payment.payment_date)}
                               </Typography>
-                              <Typography sx={{ fontSize: 12, color: theme.ui?.mutedText, fontWeight: 600 }}>
-                                {payment.amount ? formatRupiah(payment.amount) : emptyValue}
+                              <Typography
+                                sx={{
+                                  fontSize: 12,
+                                  color: theme.ui?.mutedText,
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {payment.amount
+                                  ? formatRupiah(payment.amount)
+                                  : emptyValue}
                               </Typography>
                             </Box>
                             {payment.proof_file_path && (
@@ -786,7 +1045,9 @@ export default function TenantLeaseDetailModal({
                                 size="small"
                                 variant="outlined"
                                 color="primary"
-                                startIcon={<Icon icon="solar:eye-bold-duotone" />}
+                                startIcon={
+                                  <Icon icon="solar:eye-bold-duotone" />
+                                }
                                 onClick={() =>
                                   openDocumentPreview(
                                     previousProofUrl,
@@ -849,7 +1110,11 @@ export default function TenantLeaseDetailModal({
                 color="success"
                 onClick={onApprove}
                 disabled={approving}
-                startIcon={approving ? <CircularProgress size={18} color="inherit" /> : null}
+                startIcon={
+                  approving ? (
+                    <CircularProgress size={18} color="inherit" />
+                  ) : null
+                }
                 sx={{
                   borderRadius: 2,
                   fontWeight: 700,

@@ -450,6 +450,8 @@ Stores payment uploads and installment payments.
 | `contract_amount`       | `NUMERIC(18,2)` | `DEFAULT 0`                                                    | Contract amount portion      |
 | `ppn_amount`            | `NUMERIC(18,2)` | `DEFAULT 0`                                                    | PPN amount                   |
 | `remaining_balance`     | `NUMERIC(18,2)` | `DEFAULT 0`                                                    | Remaining balance            |
+| `payment_difference`    | `NUMERIC(18,2)` | nullable; CHECK `payments_difference_valid`                    | Excess received, not applied to the bill; NULL for legacy records |
+| `difference_reason`     | `TEXT`          | nullable; required for positive difference (1-1000 trimmed characters) | Explanation of the excess |
 | `payment_date`          | `DATE`          | `NOT NULL`                                                     | Payment date from tenant     |
 | `accounting_date`       | `DATE`          | nullable                                                       | Accounting date from finance |
 | `proof_file_path`       | `TEXT`          | `NOT NULL`                                                     | Uploaded payment proof path  |
@@ -470,6 +472,10 @@ Important note:
 * Verify actual database state before relying on this default.
 * Payment verification is separate from tenant approval.
 * Finance handles payment validation.
+* These two new fields require `docs/queries/migrate_payment_difference.sql` before running the new payment code. Existing rows are not backfilled.
+* New payments store zero difference or a positive excess. Negative differences remain prohibited; a short final payment is rejected. Signed NUMERIC permits a future policy change, but that requires an explicit constraint/application update.
+* `amount` is the actual transfer. Bill payment = `amount - COALESCE(payment_difference, 0)`. Only approved payments settle the bill. Receipt totals include the excess; rent/PPN components exclude it.
+* Tenant/location income reports use the shared `roomIncomeReport` service and `buildIncomeReportPayment` calculation. Recorded differences enter Lainnya and both totals exactly once; legacy NULL differences are reconciled from stored components without modifying payment rows.
 
 Security:
 

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Box, Grid, Typography, useTheme } from "@mui/material";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Box, Grid, Typography, useTheme } from "@mui/material";
 import { Icon } from "@iconify/react";
 import axios from "axios";
 import LoadingBackdrop from "@/app/components/loading/Backdrop";
@@ -50,6 +50,8 @@ export default function Dashboard() {
   const [overview, setOverview] = useState(null);
   const [filters, setFilters] = useState(createInitialFilters);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const requestSequence = useRef(0);
   const [refreshCountdown, setRefreshCountdown] = useState(
     DASHBOARD_REFRESH_SECONDS,
   );
@@ -69,6 +71,8 @@ export default function Dashboard() {
    */
   const fetchDashboard = useCallback(
     async (signal, options = {}) => {
+      // Respons filter lama/auto-refresh tidak boleh menimpa periode terbaru.
+      const sequence = ++requestSequence.current;
       try {
         if (!options.silent) {
           setLoading(true);
@@ -83,17 +87,22 @@ export default function Dashboard() {
           },
         );
 
+        if (signal?.aborted || sequence !== requestSequence.current) return;
         if (response.data.success) {
           setOverview(response.data.data);
+          setLoadError("");
           setRefreshCountdown(DASHBOARD_REFRESH_SECONDS);
+        } else {
+          setLoadError("Data dashboard belum berhasil dimuat. Silakan muat ulang.");
         }
       } catch (error) {
         logDashboardError("Error fetching dashboard overview:", error);
+        if (sequence === requestSequence.current && !signal?.aborted && !axios.isCancel(error) && !isUnauthorizedRequest(error)) {
+          setLoadError("Data belum diperbarui. Angka terakhir tetap ditampilkan; silakan muat ulang.");
+        }
       } finally {
-        if (!signal?.aborted) {
-          if (!options.silent) {
-            setLoading(false);
-          }
+        if (!signal?.aborted && sequence === requestSequence.current) {
+          setLoading(false);
         }
       }
     },
@@ -103,7 +112,10 @@ export default function Dashboard() {
   useEffect(() => {
     const controller = new AbortController();
     fetchDashboard(controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      requestSequence.current += 1;
+    };
   }, [fetchDashboard]);
 
   /**
@@ -222,9 +234,10 @@ export default function Dashboard() {
         </Grid>
 
         <Grid size={12}>
+          {loadError && <Alert severity="error" sx={{ mb: 1.5 }}>{loadError}</Alert>}
           <DashboardMetricGrid
             overview={overview}
-            loading={loading && !overview}
+            loading={loading}
           />
         </Grid>
 
@@ -232,6 +245,7 @@ export default function Dashboard() {
           <IncomeTrendPanel
             data={overview?.incomeChart || []}
             filters={filters}
+            dataFilters={overview?.filters || filters}
             onFilterChange={handleFilterChange}
             loading={loading}
           />
