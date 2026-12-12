@@ -28,7 +28,7 @@ const moneyText = (value) => (
   </Typography>
 );
 
-const otherAmountText = (value, record) => {
+const differenceText = (value, record) => {
   const normalizedValue = Number(value || 0);
   const displayText =
     !record?.__isTotal && normalizedValue === 0
@@ -278,7 +278,7 @@ export const createTenantReportColumns = ({ theme, isMobile }) => [
     width: 220,
     align: "right",
     sorter: keepTotalAtBottom((a, b) => a.other_amount - b.other_amount),
-    render: otherAmountText,
+    render: differenceText,
   },
   {
     title: "Total + PPN",

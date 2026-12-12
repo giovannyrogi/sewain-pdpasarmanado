@@ -61,18 +61,18 @@ test("approval recomputation excludes excess from paid principal and blocks sett
   await assert.rejects(prepare(clientFor(contract, [{ ...history[0], approval_status: "proses" }]), 1, 9526250, 2), /verifikasi/);
 });
 
-test("document breakdown opts in to recorded excess; legacy report output is preserved", async () => {
+test("document breakdown uses stored excess only and preserves the transfer nominal", async () => {
   const { buildReconciledPaymentBreakdown: build } = await loadAppModule("app/utils/paymentRoundingReconciliation.js");
   const input = { paymentType: "lunas", paymentAmount: 23777000, contractAmount: 21375000, ppnAmount: 2351250, jtuAmount: 50000 };
-  assert.equal(build(input).paymentAmount, 23776250);
+  assert.equal(build(input).paymentAmount, 23777000);
+  assert.equal(build({ ...input, paymentDifference: null }).differenceAmount, 0);
   const actual = build({ ...input, paymentDifference: 750 });
   assert.equal(actual.paymentAmount, 23777000);
-  assert.equal(actual.otherAmount, 0);
   assert.equal(actual.differenceAmount, 750);
   assert.equal(actual.appliedAmount, 23776250);
   const installment = { paymentType: "cicilan", paymentAmount: 1111, contractAmount: 1000, ppnAmount: 110 };
-  assert.equal(build(installment).otherAmount, 1);
-  assert.equal(build({ ...installment, paymentDifference: 1 }).otherAmount, 0);
+  assert.equal(build(installment).differenceAmount, 0);
+  assert.equal(build({ ...installment, paymentDifference: 1 }).differenceAmount, 1);
 });
 
 test("approval route recomputes settlement and rejects tampered excess or a non-finance actor", async () => {

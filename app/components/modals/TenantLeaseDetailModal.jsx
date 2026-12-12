@@ -8,6 +8,7 @@ import {
   Divider,
   Grid,
   Stack,
+  Tooltip,
   Typography,
   useTheme,
 } from "@mui/material";
@@ -24,7 +25,6 @@ import { getUploadApiUrl } from "@/app/utils/uploadPath";
 import CompactInfoChip from "@/app/components/chips/CompactInfoChip";
 import {
   buildReconciledPaymentBreakdown,
-  hasReconciliationOtherAmount,
   roundCurrency,
 } from "@/app/utils/paymentRoundingReconciliation";
 
@@ -65,6 +65,95 @@ const getRoomPriceValueLabel = (priceType) => {
     ? "Harga Tetap Ruangan"
     : "Harga Ruangan / m²";
 };
+
+// Hapus pengulangan nominal setelah kata selisih hanya dari tampilan.
+function formatDifferenceNote(reason, amount) {
+  return (reason || "").trim().replace(
+    /(\b(?:kelebihan|kekurangan|selisih|lebih|kurang)(?:\s+(?:bayar|pembayaran|sebesar))*)\s+[+-]?\s*Rp\.?\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)(?!\d|[.,]\d)/gi,
+    (match, context, nominal) =>
+      Number(nominal.replaceAll(".", "").replace(",", ".")) === amount ? context : match,
+  );
+}
+
+function PaymentDifferenceNote({ payment }) {
+  const difference = roundCurrency(payment.payment_difference);
+  if (!difference) return null;
+
+  const excess = difference > 0;
+  const tone = excess ? "success" : "error";
+  const amount = Math.abs(difference);
+  const note = formatDifferenceNote(payment.difference_reason, amount);
+
+  return (
+    <Box sx={(theme) => ({
+      minWidth: 0,
+      p: { xs: 1.25, sm: 1.5 },
+      borderRadius: 2,
+      border: "1px solid",
+      borderColor: alpha(theme.palette[tone].main, 0.32),
+      borderInlineStart: "3px solid",
+      borderInlineStartColor: theme.palette[tone].main,
+      bgcolor: alpha(theme.palette[tone].main, 0.08),
+    })}>
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="baseline" columnGap={1} rowGap={0.25}>
+        <Typography component="span" sx={{ fontSize: 13, fontWeight: 700 }}>
+          {excess ? "Kelebihan Bayar" : "Selisih Kurang"}
+        </Typography>
+        <Typography
+          component="strong"
+          sx={(theme) => ({
+            minWidth: 0,
+            color: theme.palette[tone][theme.palette.mode === "dark" ? "light" : "dark"],
+            fontSize: 13,
+            fontWeight: 700,
+            fontVariantNumeric: "tabular-nums",
+            overflowWrap: "anywhere",
+          })}
+        >
+          {excess ? "+" : "-"}{formatRupiah(amount)}
+        </Typography>
+      </Stack>
+      {note && (
+        <Typography component="p" sx={{
+          mt: 0.5, fontSize: 12, color: "text.primary",
+          whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+        }}>
+          {note}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+function PaymentProofButton({ onClick, label = "Lihat Bukti Transfer", variant = "outlined" }) {
+  return (
+    <Tooltip title={label} disableTouchListener>
+      <Button
+        type="button"
+        variant={variant}
+        aria-label={label}
+        onClick={onClick}
+        sx={{
+          width: { xs: "100%", sm: 40 },
+          minWidth: 0,
+          minHeight: { xs: 44, sm: 36 },
+          px: { xs: 1.5, sm: 0 },
+          gap: 1,
+          borderRadius: 1.5,
+          fontWeight: 700,
+          textTransform: "none",
+          boxShadow: "none",
+          "&:hover": { boxShadow: "none" },
+        }}
+      >
+        <Icon icon="solar:eye-bold-duotone" fontSize={18} aria-hidden="true" />
+        <Box component="span" sx={{ display: { xs: "inline", sm: "none" } }}>
+          Lihat Bukti
+        </Box>
+      </Button>
+    </Tooltip>
+  );
+}
 
 /**
  * Kartu kecil untuk menampilkan informasi pasangan label/nilai.
@@ -258,21 +347,12 @@ export default function TenantLeaseDetailModal({
   const paymentLabel = paymentContext?.payment_label || "Pembayaran";
   const reconciledPaymentContext = paymentContext
     ? buildReconciledPaymentBreakdown({
-        paymentType: selectedData?.payment_type,
         paymentAmount: paymentContext?.payment_amount || paymentContext?.amount,
         contractAmount: paymentContext?.contract_amount,
         ppnAmount: paymentContext?.ppn_amount,
         paymentDifference: paymentContext?.payment_difference,
-        jtuAmount:
-          paymentContext?.payment_difference != null &&
-          selectedData?.payment_type === "lunas"
-            ? selectedData?.admin_fee
-            : 0,
       })
     : null;
-  const showPaymentOtherAmount = hasReconciliationOtherAmount(
-    reconciledPaymentContext?.otherAmount,
-  );
   const documentNumber = displayValue(selectedData?.document_number);
   const contractNumber =
     selectedData?.contract_number ||
@@ -788,7 +868,7 @@ export default function TenantLeaseDetailModal({
             <DetailSection
               icon="solar:wallet-money-bold-duotone"
               title="Detail Bukti Pembayaran"
-              description="Bukti transfer, nominal pembayaran, dan riwayat pembayaran sebelumnya."
+              description="Bukti transfer dan nominal pembayaran."
             >
               <Grid container spacing={1.25}>
                 <InfoTile
@@ -828,14 +908,6 @@ export default function TenantLeaseDetailModal({
                       : emptyValue
                   }
                 />
-                {showPaymentOtherAmount && (
-                  <InfoTile
-                    icon="solar:calculator-bold-duotone"
-                    label="Lainnya"
-                    value={formatRupiah(reconciledPaymentContext.otherAmount)}
-                  />
-                )}
-
                 <InfoTile
                   icon="solar:money-bag-bold-duotone"
                   label="Sisa Tagihan"
@@ -848,6 +920,12 @@ export default function TenantLeaseDetailModal({
                       : emptyValue
                   }
                 />
+
+                {Boolean(reconciledPaymentContext?.differenceAmount) && (
+                  <Grid size={12}>
+                    <PaymentDifferenceNote payment={paymentContext} />
+                  </Grid>
+                )}
 
                 <Grid size={{ xs: 12 }}>
                   <Box
@@ -917,159 +995,75 @@ export default function TenantLeaseDetailModal({
                       </Stack>
 
                       {paymentContext?.proof_file_path && (
-                        <Button
+                        <PaymentProofButton
                           variant="contained"
-                          color="primary"
-                          startIcon={<Icon icon="solar:eye-bold-duotone" />}
-                          onClick={() =>
-                            openDocumentPreview(
-                              proofFileUrl,
-                              "Preview Bukti Pembayaran",
-                            )
-                          }
-                          sx={{
-                            borderRadius: 2,
-                            fontWeight: 700,
-                            textTransform: "none",
-                            boxShadow: "none",
-                          }}
-                        >
-                          Lihat Bukti
-                        </Button>
+                          onClick={() => openDocumentPreview(proofFileUrl, "Preview Bukti Pembayaran")}
+                        />
                       )}
                     </Stack>
                   </Box>
                 </Grid>
 
-                {Number(paymentContext?.payment_difference) > 0 && (
-                  <Grid size={{ xs: 12 }}>
-                    <Box
-                      sx={{
-                        p: 1.5,
-                        borderRadius: 2,
-                        border: `1px solid ${theme.ui?.dashboardCardBorder || theme.palette.divider}`,
-                        bgcolor:
-                          theme.palette.mode === "dark"
-                            ? "rgba(255,255,255,0.035)"
-                            : "rgba(17,24,39,0.025)",
-                      }}
-                    >
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography
-                          sx={{
-                            fontSize: 12,
-                            fontWeight: 700,
-                            color: theme.ui?.mutedText,
-                          }}
-                        >
-                          Catatan Pembayaran
-                        </Typography>
-                        <Typography
-                          sx={{
-                            fontSize: 12,
-                            fontWeight: 500,
-                            whiteSpace: "pre-line",
-                            wordBreak: "break-word",
-                          }}
-                        >
-                          {paymentContext.difference_reason}
-                        </Typography>
-                      </Box>
-                    </Box>
-                  </Grid>
-                )}
-
-                {paymentHistory.length > 0 && (
-                  <Grid size={{ xs: 12 }}>
-                    <Box
-                      sx={{
-                        p: { xs: 1.4, sm: 1.75 },
-                        borderRadius: 2,
-                        border: `1px solid ${theme.ui?.dashboardCardBorder || theme.palette.divider}`,
-                        bgcolor:
-                          theme.palette.mode === "dark"
-                            ? "rgba(255,255,255,0.035)"
-                            : "rgba(17,24,39,0.025)",
-                      }}
-                    >
-                      <Typography
-                        sx={{ fontSize: 13, fontWeight: 700, mb: 0.75 }}
-                      >
-                        Riwayat Pembayaran Sebelumnya
-                      </Typography>
-                      {paymentHistory.map((payment, index) => {
-                        const previousLabel =
-                          Number(payment.payment_number) === 1
-                            ? "Uang Muka (DP)"
-                            : `Cicilan ${Number(payment.payment_number || index + 1) - 1}`;
-                        const previousProofUrl = getUploadApiUrl(
-                          payment.proof_file_path,
-                        );
-
-                        return (
-                          <Stack
-                            key={
-                              payment.payment_id ||
-                              `${payment.payment_number}-${index}`
-                            }
-                            direction={{ xs: "column", sm: "row" }}
-                            justifyContent="space-between"
-                            alignItems={{ xs: "flex-start", sm: "center" }}
-                            spacing={1}
-                            sx={{
-                              py: 0.9,
-                              borderBottom: `1px dashed ${theme.ui?.dashboardCardBorder || theme.palette.divider}`,
-                            }}
-                          >
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography
-                                sx={{ fontSize: 12.5, fontWeight: 700 }}
-                              >
-                                {previousLabel} -{" "}
-                                {formatDate(payment.payment_date)}
-                              </Typography>
-                              <Typography
-                                sx={{
-                                  fontSize: 12,
-                                  color: theme.ui?.mutedText,
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {payment.amount
-                                  ? formatRupiah(payment.amount)
-                                  : emptyValue}
-                              </Typography>
-                            </Box>
-                            {payment.proof_file_path && (
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                color="primary"
-                                startIcon={
-                                  <Icon icon="solar:eye-bold-duotone" />
-                                }
-                                onClick={() =>
-                                  openDocumentPreview(
-                                    previousProofUrl,
-                                    `Preview Bukti Pembayaran ${previousLabel}`,
-                                  )
-                                }
-                                sx={{
-                                  borderRadius: 1.5,
-                                  fontWeight: 700,
-                                  textTransform: "none",
-                                }}
-                              >
-                                Lihat Bukti
-                              </Button>
-                            )}
-                          </Stack>
-                        );
-                      })}
-                    </Box>
-                  </Grid>
-                )}
               </Grid>
+            </DetailSection>
+          )}
+
+          {paymentHistory.length > 0 && (
+            <DetailSection
+              icon="solar:history-bold-duotone"
+              title="Riwayat Pembayaran Sebelumnya"
+            >
+              <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, listStyle: "none" }}>
+                {paymentHistory.map((payment, index) => {
+                  const stage = Number(payment.payment_number || index + 1);
+                  const label = stage === 1 ? "Uang Muka (DP)" : `Cicilan ${stage - 1}`;
+                  const proofUrl = getUploadApiUrl(payment.proof_file_path);
+
+                  return (
+                    <Box
+                      component="li"
+                      key={payment.payment_id || `${stage}-${index}`}
+                      sx={{
+                        minWidth: 0,
+                        p: { xs: 1.25, sm: 1.5 },
+                        border: "1px solid",
+                        borderColor: "divider",
+                        borderRadius: 2,
+                        bgcolor: alpha(theme.palette.text.primary, 0.035),
+                      }}
+                    >
+                      <Box sx={{
+                        display: "grid",
+                        gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) auto auto" },
+                        alignItems: "center",
+                        gap: { xs: 1, sm: 2 },
+                      }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: 13, fontWeight: 700 }}>{label}</Typography>
+                          <Typography sx={{ fontSize: 12, color: theme.ui?.mutedText || "text.secondary" }}>
+                            {formatDate(payment.payment_date)}
+                          </Typography>
+                        </Box>
+                        <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
+                          {payment.amount == null ? emptyValue : formatRupiah(payment.amount)}
+                        </Typography>
+                        {proofUrl && (
+                          <PaymentProofButton
+                            label={`Lihat Bukti: ${label}`}
+                            onClick={() => openDocumentPreview(proofUrl, `Preview Bukti Pembayaran ${label}`)}
+                          />
+                        )}
+                      </Box>
+                      {/* Catatan panjang tidak mempersempit kolom tanggal, nominal, dan aksi. */}
+                      {roundCurrency(payment.payment_difference) !== 0 && (
+                        <Box sx={{ mt: 1 }}>
+                          <PaymentDifferenceNote payment={payment} />
+                        </Box>
+                      )}
+                    </Box>
+                  );
+                })}
+              </Stack>
             </DetailSection>
           )}
 

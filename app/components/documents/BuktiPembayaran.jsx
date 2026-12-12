@@ -6,6 +6,7 @@ import {
   Grid,
 } from "@mui/material";
 import moment from "moment";
+import "moment/locale/id";
 import React, { forwardRef } from "react";
 import formatRupiah from "../formatrupiah/page";
 import Image from "next/image";
@@ -13,7 +14,6 @@ import { getUploadApiUrl } from "@/app/utils/uploadPath";
 import { buildPaymentDetail } from "@/app/utils/buildPaymentDetail";
 import {
   buildReconciledPaymentBreakdown,
-  hasReconciliationOtherAmount,
   roundCurrency,
 } from "@/app/utils/paymentRoundingReconciliation";
 
@@ -49,14 +49,13 @@ const formatRoomSize = (room = {}) => {
 // membaca snapshot aktual dari tabel payments, bukan menghitung ulang dari rumus lama.
 const buildProofPaymentRows = (payments = {}) => {
   const currentPayment = {
-    payment_number: payments?.payment_number,
+    payment_number: Number(payments?.payment_number),
     payment_date: payments?.payment_date,
     contract_amount: payments?.contract_amount,
     ppn_amount: payments?.ppn_amount,
     amount: payments?.payment_amount,
     remaining_balance: payments?.remaining_balance,
     payment_difference: payments?.payment_difference,
-    difference_reason: payments?.difference_reason,
   };
 
   return [...(payments?.previous_payments || []), currentPayment].filter(
@@ -67,6 +66,65 @@ const buildProofPaymentRows = (payments = {}) => {
 // Dokumen print memakai URL upload yang sudah dinormalisasi agar data lama
 // (/uploads/...) dan data baru (/api/uploads/...) tetap menghasilkan src valid.
 const buildPrintableUploadImageUrl = (filePath) => getUploadApiUrl(filePath);
+
+// Header can wrap; each printed stage, date and amount stays on one line.
+const paymentCellStyle = {
+  border: "1px solid black",
+  fontFamily: "Calibri, sans-serif",
+  padding: "4px",
+  fontSize: "11px",
+};
+
+function PaymentBreakdownTable({ installments, rows, showOtherColumn }) {
+  const formatAmount = (value) =>
+    value == null ? "-" : formatRupiah(roundCurrency(value));
+  const columns = [
+    ...(installments ? [{ label: "Tahap", value: (row) =>
+      Number(row.payment_number) === 1 ? "Uang Muka (DP)" : `Cicilan ${Number(row.payment_number) - 1}` }] : []),
+    { label: "Tanggal Bayar", value: (row) =>
+      row.payment_date && moment(row.payment_date).isValid()
+        ? moment(row.payment_date).locale("id").format("D MMM YYYY")
+        : "-" },
+    ...(installments ? [
+      { label: "Nilai Kontrak", money: true, value: (row) => formatAmount(row.reconciliation.contractAmount) },
+      { label: "PPN (11%)", money: true, value: (row) => formatAmount(row.reconciliation.ppnAmount) },
+    ] : []),
+    { label: "Nominal Dibayar", money: true, bold: true, value: (row) => formatAmount(row.reconciliation.paymentAmount) },
+    ...(showOtherColumn ? [{ label: "Lainnya", money: true, value: (row) =>
+      row.reconciliation.differenceAmount > 0
+        ? `+${formatAmount(row.reconciliation.differenceAmount)}`
+        : "-" }] : []),
+    ...(installments ? [{ label: "Sisa Tagihan", money: true, bold: true,
+      value: (row) => formatAmount(row.remaining_balance) }] : []),
+  ];
+
+  return (
+    <table style={{ borderCollapse: "collapse", width: installments ? "100%" : "50%", marginTop: installments ? 40 : 30 }}>
+      <thead>
+        <tr>
+          <th colSpan={columns.length} style={{ ...paymentCellStyle, fontSize: 14 }}>
+            Rincian Pembayaran ({installments ? "Cicilan" : "Lunas"})
+          </th>
+        </tr>
+        <tr>
+          {columns.map(({ label }) => <th key={label} scope="col" style={paymentCellStyle}>{label}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.payment_number} style={{ breakInside: "avoid" }}>
+            {columns.map(({ label, value, money, bold }) => (
+              <td key={label} style={{ ...paymentCellStyle, whiteSpace: "nowrap",
+                textAlign: money ? "right" : "center", fontWeight: bold ? 700 : 400 }}>
+                {value(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 const BuktiPembayaran = forwardRef(({ data }, ref) => {
   if (!data) return null;
@@ -83,21 +141,18 @@ const BuktiPembayaran = forwardRef(({ data }, ref) => {
   const totalPPNSewaKontrakRuangan = readNumber(paymentDetail?.totalPPN);
   const iuranJasaAdministrasi = readNumber(tenantApplication?.admin_fee);
   const grandTotal = readNumber(paymentDetail?.totalPayment);
-  const paymentAmount = readNumber(data?.payments?.payment_amount, grandTotal);
   const paymentRows = buildProofPaymentRows(data?.payments);
   const reconciledPaymentRows = paymentRows.map((payment) => ({
     ...payment,
     reconciliation: buildReconciledPaymentBreakdown({
-      paymentType: tenantApplication?.payment_type,
       paymentAmount: payment?.amount,
       contractAmount: payment?.contract_amount,
       ppnAmount: payment?.ppn_amount,
       paymentDifference: payment?.payment_difference,
-      jtuAmount: payment?.payment_difference != null && tenantApplication?.payment_type === "lunas" ? iuranJasaAdministrasi : 0,
     }),
   }));
   const showOtherColumn = reconciledPaymentRows.some((payment) =>
-    hasReconciliationOtherAmount(payment?.reconciliation?.otherAmount),
+    payment.reconciliation.differenceAmount > 0,
   );
   const roomSize = formatRoomSize(room);
 
@@ -464,244 +519,12 @@ const BuktiPembayaran = forwardRef(({ data }, ref) => {
           </tr>
         </tbody>
       </table>
-      {/* Pembayaran Cicilan */}
-      {data?.tenant_application?.payment_type === "cicilan" ? (
-        <table
-          style={{
-            borderCollapse: "collapse",
-            width: "100%",
-            fontSize: "12px",
-            marginTop: "40px",
-          }}
-        >
-          <thead>
-            <tr>
-              <th
-                colSpan={showOtherColumn ? 7 : 6}
-                style={{
-                  border: "1px solid black",
-                  padding: "5px",
-                  fontWeight: "bold",
-                  textAlign: "center",
-                  fontSize: "14px",
-                  fontFamily: "calibri",
-                }}
-              >
-                Rincian Pembayaran (Cicilan)
-              </th>
-            </tr>
-            <tr>
-              {[
-                "Tahap Pembayaran",
-                "Tanggal Pembayaran",
-                "Nilai Kontrak",
-                "PPN (11%)",
-                ...(showOtherColumn ? ["Lainnya"] : []),
-                "Total Pembayaran",
-                "Sisa Tagihan",
-              ].map((header, i) => (
-                <th
-                  key={i}
-                  style={{
-                    border: "1px solid black",
-                    padding: "5px",
-                    fontWeight: "bold",
-                    textAlign: "center",
-                    fontSize: "13px",
-                    fontFamily: "calibri",
-                  }}
-                >
-                  {header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {reconciledPaymentRows.map((payment, idx) => (
-              <tr key={idx}>
-                <td
-                  style={{
-                    border: "1px solid black",
-                    fontSize: "12px",
-                    fontFamily: "calibri",
-                    padding: "5px",
-                    textAlign: "center",
-                  }}
-                >
-                  {payment.payment_number === 1
-                    ? "Uang Muka (DP)"
-                    : `Cicilan ${payment.payment_number - 1}`}
-                </td>
-                <td
-                  style={{
-                    border: "1px solid black",
-                    fontSize: "12px",
-                    fontFamily: "calibri",
-                    padding: "5px",
-                    textAlign: "center",
-                  }}
-                >
-                  {moment(payment.payment_date).format("D MMMM YYYY")}
-                </td>
-                <td
-                  style={{
-                    border: "1px solid black",
-                    fontSize: "12px",
-                    fontFamily: "calibri",
-                    padding: "5px",
-                    textAlign: "right",
-                  }}
-                >
-                  {formatRupiah(payment.reconciliation.contractAmount)},-
-                </td>
-                <td
-                  style={{
-                    border: "1px solid black",
-                    fontSize: "12px",
-                    fontFamily: "calibri",
-                    padding: "5px",
-                    textAlign: "right",
-                  }}
-                >
-                  {formatRupiah(payment.reconciliation.ppnAmount)},-
-                </td>
-                {showOtherColumn && (
-                  <td
-                    style={{
-                      border: "1px solid black",
-                      fontSize: "12px",
-                      fontFamily: "calibri",
-                      padding: "5px",
-                      textAlign: "right",
-                    }}
-                  >
-                    {hasReconciliationOtherAmount(
-                      payment.reconciliation.otherAmount,
-                    )
-                      ? `${formatRupiah(payment.reconciliation.otherAmount)},-`
-                      : ""}
-                  </td>
-                )}
-                <td
-                  style={{
-                    border: "1px solid black",
-                    fontSize: "12px",
-                    fontFamily: "calibri",
-                    padding: "5px",
-                    textAlign: "right",
-                    fontWeight: "bold",
-                  }}
-                >
-                  {formatRupiah(payment.reconciliation.paymentAmount)},-
-                </td>
-                <td
-                  style={{
-                    border: "1px solid black",
-                    fontSize: "12px",
-                    fontFamily: "calibri",
-                    padding: "5px",
-                    textAlign: "right",
-                    fontWeight: "bold",
-                  }}
-                >
-                  {formatRupiah(roundCurrency(payment.remaining_balance))},-
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <table
-          style={{
-            borderCollapse: "collapse",
-            width: "50%",
-            fontSize: "12px",
-            marginTop: "30px",
-          }}
-        >
-          <thead>
-            <tr>
-              <th
-                colSpan={6}
-                style={{
-                  border: "1px solid black",
-                  padding: "5px",
-                  fontWeight: "bold",
-                  textAlign: "center",
-                  fontSize: "14px",
-                  fontFamily: "calibri",
-                }}
-              >
-                Rincian Pembayaran (Lunas)
-              </th>
-            </tr>
-            <tr>
-              <th
-                style={{
-                  border: "1px solid black",
-                  padding: "5px",
-                  fontWeight: "bold",
-                  textAlign: "center",
-                  fontSize: "14px",
-                  fontFamily: "calibri",
-                }}
-              >
-                Tanggal Pembayaran
-              </th>
-              <th
-                style={{
-                  border: "1px solid black",
-                  padding: "5px",
-                  fontWeight: "bold",
-                  textAlign: "center",
-                  fontSize: "14px",
-                  fontFamily: "calibri",
-                }}
-              >
-                Total Pembayaran
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td
-                style={{
-                  fontSize: "12px",
-                  fontFamily: "calibri",
-                  whiteSpace: "pre-line",
-                  wordBreak: "break-all",
-                  border: "solid 1px black",
-                  padding: "5px",
-                  textAlign: "center",
-                }}
-              >
-                {moment(data.payments?.payment_date).format("D MMMM YYYY") ||
-                  "-"}
-              </td>
-              <td
-                style={{
-                  border: "1px solid black",
-                  fontFamily: "calibri",
-                  padding: "5px",
-                  fontSize: "13px",
-                  textAlign: "right",
-                  fontWeight: "bold",
-                }}
-              >
-                {formatRupiah(paymentAmount)},-
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      )}
+      <PaymentBreakdownTable
+        installments={tenantApplication.payment_type === "cicilan"}
+        rows={reconciledPaymentRows}
+        showOtherColumn={showOtherColumn}
+      />
       {/* Bagian KTP & Bukti Pembayaran */}
-      {reconciledPaymentRows.filter((payment) => Number(payment.payment_difference) > 0).map((payment) => (
-        <Box key={payment.payment_number} sx={{ fontSize: 12, py: 1, borderBottom: "1px solid black", color: "black", overflowWrap: "anywhere", whiteSpace: "pre-wrap", breakInside: "avoid" }}>
-          <strong>{tenantApplication.payment_type === "lunas" ? "Pelunasan" : Number(payment.payment_number) === 1 ? "DP" : `Cicilan ${Number(payment.payment_number) - 1}`}: kelebihan pembayaran +{formatRupiah(payment.payment_difference)}</strong>
-          <div>Nominal dibayar {formatRupiah(payment.amount)}; pembayaran tagihan {formatRupiah(payment.reconciliation.appliedAmount)}; sisa tagihan {formatRupiah(payment.remaining_balance)}.</div>
-          <div>Catatan: {payment.difference_reason}</div>
-        </Box>
-      ))}
       <Grid container mt={3} spacing={1}>
         {/* Foto KTP - hanya tampil sekali */}
         <Grid size={12} mt={3}>

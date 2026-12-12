@@ -30,7 +30,7 @@ kembali kelebihan, catatan dan rincian sewa/PPN. Hanya transaksi approved mengur
 Simpan membuka pratinjau; kelebihan mewajibkan catatan dan konfirmasi.
 Finance melihat kelebihan dan catatan pada detail sebelum menyetujui.
 Kwitansi penerimaan menampilkan kelebihan terpisah dan jumlah uang yang diterima.
-Catatan lengkap dicetak pada dokumen bukti pembayaran, bukan dipaksakan ke kwitansi berukuran tetap.
+Catatan lengkap tetap di modal rincian dan riwayat transaksi. Bukti pembayaran cetak menampilkan kolom Lainnya hanya bila ada kelebihan.
 Kwitansi PPH tetap memakai bagian sewa, tidak termasuk kelebihan.
 
 ## Laporan pendapatan

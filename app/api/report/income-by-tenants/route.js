@@ -38,7 +38,7 @@ export async function GET(request) {
       harga_m2: Number(row.total_payment_room || 0),
       kontrak: row.breakdown.contractAmount, jtu: row.breakdown.jtuAmount,
       total_kontrak_tanpa_ppn: row.breakdown.contractWithoutPpn,
-      total_ppn: row.breakdown.ppnAmount, other_amount: row.breakdown.otherAmount,
+      total_ppn: row.breakdown.ppnAmount, other_amount: row.breakdown.differenceAmount,
       total_plus_ppn: row.breakdown.totalPlusPpn, total_pph: row.breakdown.totalPph,
       total_after_pph_and_no_ppn: row.breakdown.totalNet,
       payment_contract_amount: Number(row.contract_amount || 0),

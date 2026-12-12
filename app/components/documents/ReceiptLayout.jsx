@@ -9,7 +9,6 @@ import { rupiahInWords } from "@/app/utils/numberToWords";
 import { calculatePaymentPphAmount } from "@/app/utils/calculatePphAmount";
 import {
   buildReconciledPaymentBreakdown,
-  hasReconciliationOtherAmount,
   roundCurrency,
 } from "@/app/utils/paymentRoundingReconciliation";
 
@@ -115,16 +114,12 @@ const ReceiptLayout = ({
       : 0,
   );
   const reconciledPayment = buildReconciledPaymentBreakdown({
-    paymentType: tenant.payment_type,
     paymentAmount: receipt?.amount || payment.payment_amount || payment.amount,
     contractAmount,
     ppnAmount,
     paymentDifference: !isPph && !isLandPermit ? payment.payment_difference : undefined,
     jtuAmount: !isPph && !isLandPermit && payment.payment_difference != null && tenant.payment_type === "lunas" ? tenant.admin_fee : 0,
   });
-  const showOtherAmount =
-    isInstallmentPayment &&
-    hasReconciliationOtherAmount(reconciledPayment.otherAmount);
   const pphAmount = firstNonNegative(
     receipt?.pph_amount,
     calculatePaymentPphAmount({
@@ -135,7 +130,7 @@ const ReceiptLayout = ({
     }),
   );
   const totalAmount = isInstallmentPayment
-    ? reconciledPayment.totalPlusPpn
+    ? reconciledPayment.paymentAmount
     : roundCurrency(
         firstPositive(
           isPph ? pphAmount : receipt?.amount,
@@ -419,7 +414,6 @@ const ReceiptLayout = ({
                   <Text>PPN 11%</Text>
                   {reconciledPayment.jtuAmount > 0 && <Text>Administrasi</Text>}
                   {reconciledPayment.differenceAmount > 0 && <Text>Kelebihan pembayaran</Text>}
-                  {showOtherAmount && <Text>Lainnya</Text>}
                   <Text>{paymentLabel}</Text>
                 </>
               )}
@@ -469,11 +463,6 @@ const ReceiptLayout = ({
                       ? formatRupiah(reconciledPayment.ppnAmount, "hideRp")
                       : ""}
                   </HeaderText>
-                  {showOtherAmount && (
-                    <HeaderText sx={{ lineHeight: 2.15 }}>
-                      {formatRupiah(reconciledPayment.otherAmount, "hideRp")}
-                    </HeaderText>
-                  )}
                   {reconciledPayment.jtuAmount > 0 && <HeaderText sx={{ lineHeight: 2.15 }}>{formatRupiah(reconciledPayment.jtuAmount, "hideRp")}</HeaderText>}
                   {reconciledPayment.differenceAmount > 0 && <HeaderText sx={{ lineHeight: 2.15 }}>{formatRupiah(reconciledPayment.differenceAmount, "hideRp")}</HeaderText>}
                 </>

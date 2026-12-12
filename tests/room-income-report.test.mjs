@@ -18,7 +18,7 @@ test("laporan memisahkan JTU sekali; lainnya masuk kedua total tanpa mengubah PP
   const { buildIncomeReportPayment: build } = await loadAppModule("app/utils/paymentRoundingReconciliation.js");
   const final = build(sample);
   assert.deepEqual(normal(final), {paymentAmount:1110750,contractAmount:950000,jtuAmount:50000,
-    contractWithoutPpn:1000000,ppnAmount:110000,otherAmount:750,totalPlusPpn:1110750,totalPph:95000,totalNet:905750});
+    contractWithoutPpn:1000000,ppnAmount:110000,differenceAmount:750,totalPlusPpn:1110750,totalPph:95000,totalNet:905750});
   const dp = build({...sample,recognize_jtu:false,remaining_balance:3000000,payment_amount:1110000,payment_difference:0});
   assert.equal(dp.contractAmount,1000000);
   assert.equal(dp.jtuAmount,0);
@@ -28,13 +28,14 @@ test("laporan memisahkan JTU sekali; lainnya masuk kedua total tanpa mengubah PP
   assert.deepEqual(normal(lunas),normal(final));
 });
 
-test("NULL legacy, nol terverifikasi, dan selisih tersimpan tidak boleh tertukar", async () => {
+test("laporan membaca NULL sebagai nol tanpa membuat selisih otomatis", async () => {
   const { buildIncomeReportPayment: build } = await loadAppModule("app/utils/paymentRoundingReconciliation.js");
   for (const payment_type of ["lunas","cicilan"]) {
     const input = {...sample,payment_type,contract_amount:payment_type==="lunas"?950000:1000000};
-    assert.equal(build({...input,payment_difference:null}).otherAmount,750);
-    assert.equal(build({...input,payment_difference:null,payment_amount:1109999.99}).otherAmount,-0.01);
-    assert.equal(build({...input,payment_difference:0,payment_amount:1110000}).otherAmount,0);
+    assert.throws(()=>build({...input,payment_difference:null}),/tidak cocok/);
+    assert.throws(()=>build({...input,payment_difference:null,payment_amount:1109999.99}),/tidak cocok/);
+    assert.equal(build({...input,payment_difference:null,payment_amount:1110000}).differenceAmount,0);
+    assert.equal(build({...input,payment_difference:0,payment_amount:1110000}).differenceAmount,0);
     assert.throws(()=>build({...input,payment_difference:0}),/tidak cocok/);
     assert.throws(()=>build({...input,payment_difference:751}),/tidak cocok/);
     assert.throws(()=>build({...input,payment_difference:-1}),/tidak cocok/);
