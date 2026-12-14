@@ -1,4 +1,5 @@
 export const LAND_PERMIT_COMMODITY_OPTIONS = [
+  "Aksesori",
   "Booth",
   "Barito",
   "Buah",
