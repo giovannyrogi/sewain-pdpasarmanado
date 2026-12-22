@@ -2,6 +2,7 @@ import PeopleIcon from "@mui/icons-material/People";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import { Icon } from "@iconify/react";
 import { ROLES } from "./ConstantRoles";
+import { TICKET_ROLES } from "../../utils/ticketAccess";
 
 const MENU_CONFIG = [
   {
@@ -128,6 +129,22 @@ const MENU_CONFIG = [
         icon: <Icon icon="qlementine-icons:id-card-16" fontSize="20px" />,
         roles: [ROLES.SUPERADMIN, ROLES.DIVISI_KONTRAK, ROLES.ADMIN_IZIN_LAHAN],
         showIcon: true,
+      },
+    ],
+  },
+  {
+    label: "Penerbitan Karcis",
+    value: "tickets",
+    icon: <Icon icon="solar:ticket-bold-duotone" fontSize="20px" />,
+    roles: TICKET_ROLES,
+    submenu: [
+      {
+        label: "Daftar Karcis",
+        value: "tickets-create",
+        path: "/karcis/buat",
+        icon: <Icon icon="solar:document-add-bold-duotone" fontSize="20px" />,
+        showIcon: true,
+        roles: TICKET_ROLES,
       },
     ],
   },

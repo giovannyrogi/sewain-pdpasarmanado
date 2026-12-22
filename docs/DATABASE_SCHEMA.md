@@ -851,6 +851,23 @@ Allowed `status` values:
 
 ---
 
+## `ticket_issues`
+
+Stores a ticket issuance with its template key and version, content and logo snapshot,
+series, inclusive number range, display digit count, issuer, and issuance time.
+New issuances store logo paths in `content.leftLogo` and `content.rightLogo`, for
+example `/uploads/karcis/logo/seri-K_000001-000100_issue-42/logo-kiri.png`.
+The protected issuance detail loads the original files for reprints. Older
+issuances containing embedded images remain readable. Back up and restore
+`uploads/karcis/logo/` together with the database and keep it on persistent storage.
+The unique request ID makes a repeated save request safe. A GiST exclusion constraint
+prevents overlapping number ranges for the same series across all users.
+Reprinting reads the stored issuance. It does not create an issuance or a reprint log.
+
+Apply [the ticket migration](migrations/20261222_create_ticket_issues.sql) before deploying
+the ticket pages. This adds a new table without changing existing data and requires the
+`btree_gist` extension.
+
 # Notification Tables
 
 ## `notifications`

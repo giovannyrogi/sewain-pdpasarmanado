@@ -25,7 +25,13 @@ export async function GET(request, context) {
       path.join(UPLOAD_DIR, ...resolvedParams.path)
     );
 
-    if (!safePath.startsWith(UPLOAD_DIR)) {
+    const relativePath = path.relative(UPLOAD_DIR, safePath);
+    if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
+      return new NextResponse("Forbidden", { status: 403 });
+    }
+    // Ticket logos are served as part of the issuance detail with its own role check.
+    const uploadCategory = relativePath.split(path.sep)[0].replace(/[. ]+$/, "").toLowerCase();
+    if (uploadCategory === "karcis" || relativePath.includes(":")) {
       return new NextResponse("Forbidden", { status: 403 });
     }
 

@@ -1,0 +1,84 @@
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--ticket-height, 66mm);
+  color: #141414;
+  background: white;
+  font: 9pt/1.2 Arial, sans-serif;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.side {
+  padding: 2.5mm 3mm;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 12mm 5mm 19mm 5.5mm 6mm 6mm 6.5mm;
+  align-content: space-between;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.side + .side { border-left: 0.25mm dashed #666; }
+.side > * { min-width: 0; min-height: 0; }
+.heading { display: grid; grid-template-columns: 11mm 1fr 11mm; gap: 1.5mm; align-items: center; }
+.heading img { width: 11mm; height: 10mm; object-fit: contain; }
+.headers { font-weight: 700; font-size: 8.5pt; max-height: 11.5mm; }
+.number { text-align: left; font-style: italic; white-space: nowrap; }
+.number strong { margin-left: 2mm; font-size: 11pt; font-style: normal; letter-spacing: 0.08em; }
+.rules { text-align: left; font-style: italic; font-size: 7.5pt; }
+.ticketTitle { font-weight: 700; font-size: 12pt; }
+.description { font-weight: 700; font-size: 8.5pt; }
+.amount { font-weight: 700; font-size: 11pt; }
+.footer { font-size: 7.5pt; }
+.sheet { width: 100%; max-width: var(--ticket-width); margin-inline: auto; print-color-adjust: exact; }
+.sheet > .pair:not(:last-child) { position: relative; }
+.sheet > .pair + .pair { margin-top: var(--ticket-gap); }
+.sheet > .pair:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(-1 * var(--ticket-gap) / 2);
+  border-top: 0.3mm dashed #555;
+  transform: translateY(50%);
+  pointer-events: none;
+}
+.printPage + .printPage { break-before: page; }
+
+.paperPreview {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+  aspect-ratio: var(--paper-ratio);
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 4px 18px #0003;
+}
+
+.paperCanvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--paper-width);
+  height: var(--paper-height);
+  padding: var(--paper-margin);
+  box-sizing: border-box;
+  transform: scale(tan(atan2(100cqw, var(--paper-width))));
+  transform-origin: top left;
+}
+
+.preview { container-type: inline-size; align-self: center; width: 100%; max-width: var(--ticket-width); margin-inline: auto; }
+.previewInner {
+  aspect-ratio: 3;
+  width: 100%;
+  overflow: hidden;
+}
+.previewInner > * {
+  width: var(--ticket-width);
+  transform: scale(tan(atan2(100cqw, var(--ticket-width))));
+  transform-origin: top left;
+}
+.measure { position: fixed; left: -10000px; top: 0; width: 198mm; visibility: hidden; }

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 import {
   Box,
   Divider,
@@ -28,16 +28,24 @@ export default function AppModal({
   maxHeight = "92vh",
   contentSx,
   showCloseButton = true,
+  closeOnBackdrop = true,
+  closeOnEscape = true,
   onClose,
   children,
 }) {
   const theme = useTheme();
+  const titleId = useId();
+  const descriptionId = useId();
   const isMobile = useMediaQuery("(max-width:700px)");
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      disableEscapeKeyDown={!closeOnEscape}
+      onClose={(event, reason) => {
+        if (reason === "backdropClick" && !closeOnBackdrop) return;
+        onClose?.(event, reason);
+      }}
       sx={{
         display: "flex",
         alignItems: "center",
@@ -59,6 +67,10 @@ export default function AppModal({
       }}
     >
       <Box
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={titleDescription ? descriptionId : undefined}
         sx={{
           width: isMobile ? "100%" : width,
           maxWidth: "100%",
@@ -121,6 +133,7 @@ export default function AppModal({
 
             <Box sx={{ minWidth: 0, flex: 1 }}>
               <Typography
+                id={titleId}
                 sx={{
                   fontFamily: "Poppins",
                   fontWeight: 700,
@@ -132,6 +145,7 @@ export default function AppModal({
               </Typography>
               {titleDescription && (
                 <Typography
+                  id={descriptionId}
                   sx={{
                     color: theme.ui?.mutedText || "text.secondary",
                     fontFamily: "Poppins",
@@ -147,7 +161,7 @@ export default function AppModal({
             </Box>
 
             {showCloseButton && (
-              <IconButton onClick={onClose} sx={{ color: theme.ui?.mutedText }}>
+              <IconButton aria-label="Tutup modal" onClick={onClose} sx={{ color: theme.ui?.mutedText }}>
                 <Icon icon="line-md:close" fontSize={22} />
               </IconButton>
             )}

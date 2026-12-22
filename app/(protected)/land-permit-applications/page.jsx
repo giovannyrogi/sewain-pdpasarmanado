@@ -9,17 +9,16 @@ import React, {
 } from "react";
 import {
   Box,
-  Button,
   Grid,
   Stack,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { Icon } from "@iconify/react";
 import axios from "axios";
 import LoadingBackdrop from "@/app/components/loading/Backdrop";
 import Notification from "@/app/components/Notification";
 import PageHeader from "@/app/components/page-header/PageHeader";
+import PageHeaderAction from "@/app/components/page-header/PageHeaderAction";
 import DataTableShell from "@/app/components/data-table/DataTableShell";
 import ReusableAntTable from "@/app/components/data-table/ReusableAntTable";
 import SummaryStatCard from "@/app/components/stats/SummaryStatCard";
@@ -321,26 +320,9 @@ export default function LandPermitApplicationsPage() {
           description="Kelola permohonan izin lahan, identitas pedagang, lokasi, lahan, masa izin, dan progress persetujuan."
           icon="solar:document-add-bold-duotone"
           action={
-            <Button
-              fullWidth
-              variant="contained"
-              startIcon={<Icon icon="solar:add-circle-bold-duotone" />}
-              onClick={openCreateModal}
-              sx={{
-                minHeight: 46,
-                px: { xs: 2, sm: 2.5 },
-                borderRadius: 2,
-                fontFamily: "Poppins",
-                fontWeight: 700,
-                textTransform: "none",
-                boxShadow:
-                  theme.palette.mode === "dark"
-                    ? "0 6px 14px rgba(255, 152, 0, 0.18)"
-                    : "0 6px 14px rgba(230, 9, 9, 0.16)",
-              }}
-            >
+            <PageHeaderAction onClick={openCreateModal}>
               Tambah Permohonan
-            </Button>
+            </PageHeaderAction>
           }
           actionSx={{
             width: { xs: "100%", md: "auto" },

@@ -1,0 +1,10 @@
+import { ROLES } from "../components/menu/ConstantRoles";
+
+export const TICKET_ROLES = [
+  ROLES.SUPERADMIN,
+  ROLES.DIVISI_KONTRAK,
+  ROLES.ADMIN_IZIN_LAHAN,
+  ROLES.KEPALA_SEKSI,
+  ROLES.KEPALA_SUBDIVISI,
+  ROLES.KEPALA_DIVISI,
+];
