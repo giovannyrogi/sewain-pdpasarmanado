@@ -108,8 +108,10 @@ export function validateTicketIssue(input) {
   content.amount = integer(source.amount);
   if (!(content.amount >= 0 && content.amount <= 9999999999)) errors.amount = "Masukkan nominal rupiah yang valid.";
   for (const field of ["leftLogo", "rightLogo"]) {
-    content[field] = source[field] || template?.defaults[field];
+    // A missing value keeps the template default; null explicitly hides this side.
+    content[field] = source[field] === null ? null : source[field] || template?.defaults[field];
     const logo = content[field];
+    if (logo === null) continue;
     if (logo !== template?.defaults[field] && (typeof logo !== "string" || logo.length > TICKET_LOGO_MAX_ENCODED_LENGTH || !logoPattern.test(logo))) {
       errors[field] = TICKET_LOGO_FORMAT_ERROR;
     }

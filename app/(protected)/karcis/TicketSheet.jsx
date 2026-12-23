@@ -28,13 +28,17 @@ function ClassicTicketSide({ issue, number, label }) {
   return (
     <section className={styles.side} aria-label={label}>
       <div className={styles.heading}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={content.leftLogo} alt="" />
+        {content.leftLogo && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={styles.leftLogo} src={content.leftLogo} alt="" />
+        )}
         <div className={styles.headers} data-ticket-fit="headers">
           {content.headers.map((line, index) => <div key={index}>{line}</div>)}
         </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={content.rightLogo} alt="" />
+        {content.rightLogo && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={styles.rightLogo} src={content.rightLogo} alt="" />
+        )}
       </div>
       <div className={styles.number}>Seri {series} No. <strong>{formatTicketNumber(number, digits)}</strong></div>
       <div className={styles.rules} data-ticket-fit="rules">
@@ -92,11 +96,12 @@ export function TicketPaperPreview({ issue, paper, page, expanded = false }) {
   </div>;
 }
 
-export function TicketPrintSource({ issue, contentRef, paper }) {
+export function TicketPrintSource({ issue, contentRef, paper = TICKET_PAPERS.A4 }) {
   const count = issue ? issue.last_number - issue.first_number + 1 : 0;
-  const capacity = paper ? getTicketsPerSheet(paper) : count;
+  // Paginate reprints too; browser page breaks cannot infer where cut lines belong.
+  const capacity = getTicketsPerSheet(paper);
   return <div hidden><div ref={contentRef}>
-    {paper && <style>{`@media print { @page { size: ${paper.width}mm ${paper.height}mm; margin: ${margin}mm; } }`}</style>}
+    <style>{`@media print { @page { size: ${paper.width}mm ${paper.height}mm; margin: ${margin}mm; } }`}</style>
     {issue && Array.from({ length: Math.ceil(count / capacity) }, (_, index) => (
       <div className={styles.printPage} key={index}>
         <SheetTickets issue={issue} start={issue.first_number + index * capacity} count={Math.min(capacity, count - index * capacity)} paper={paper} />

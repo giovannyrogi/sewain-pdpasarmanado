@@ -130,6 +130,35 @@ test("pembersihan logo menghapus hanya file milik penerbitan, termasuk versi lam
   assert.ok(removed.some((file) => file.endsWith(revised)));
 });
 
+test("logo opsional dibedakan dari logo bawaan dan tidak membuat file kosong", async () => {
+  const { validateTicketIssue } = await loadAppModule("app/utils/ticketIssue.js");
+  const reads = [];
+  const { prepareTicketLogos, writeTicketLogos, loadTicketIssueLogos } = await loadAppModule(
+    "app/api/ticket-issues/logoFiles.js", {
+      globals: { process },
+      mocks: { "node:fs/promises": {
+        async readFile(file) { reads.push(file); return Buffer.from("logo"); },
+        mkdir() { assert.fail("Tanpa logo tidak perlu membuat folder"); },
+        writeFile() { assert.fail("Tidak boleh membuat file logo"); },
+        unlink() {}, rmdir() {},
+      } },
+    },
+  );
+  for (const sides of [{ leftLogo: null }, { rightLogo: null }, { leftLogo: null, rightLogo: null }]) {
+    reads.length = 0;
+    const validated = validateTicketIssue({ ...issue, content: { ...content, ...sides } });
+    assert.equal(Object.keys(validated.errors).length, 0);
+    const { logos, errors } = await prepareTicketLogos(validated.issue.content);
+    assert.equal(Object.keys(errors).length, 0);
+    assert.equal(reads.length, 2 - Object.keys(sides).length);
+    for (const field of Object.keys(sides)) {
+      assert.equal(field in logos, false);
+      assert.equal((await loadTicketIssueLogos(validated.issue)).content[field], null);
+    }
+    if (!reads.length) await writeTicketLogos("unused", logos, {});
+  }
+});
+
 test("daftar penerbitan mengambil harga per karcis dari isi yang tersimpan", async () => {
   const { GET } = await loadAppModule("app/api/ticket-issues/route.js", options({
     async query(sql) {
@@ -199,7 +228,7 @@ test("koreksi mengunci nomor dan menyimpan jejak; akses, konflik, dan kegagalan 
 test("koreksi tanpa perubahan ditolak, tetapi penggantian logo saja bisa disimpan", async () => {
   const storedLogo = "data:image/png;base64,YQ==";
   const otherLogo = "data:image/png;base64,Yg==";
-  for (const [leftLogo, expectedStatus] of [[storedLogo, 422], [otherLogo, 200]]) {
+  for (const [leftLogo, expectedStatus] of [[storedLogo, 422], [otherLogo, 200], [null, 200]]) {
     const queries = [];
     let writes = 0;
     const { PATCH } = await loadAppModule("app/api/ticket-issues/route.js", options({

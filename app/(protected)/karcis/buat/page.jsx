@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import axios from "axios";
-import { Box, Button, ButtonBase, Chip, FormHelperText, MenuItem, Pagination, Paper, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, ButtonBase, Chip, FormHelperText, IconButton, MenuItem, Pagination, Paper, Stack, TextField, Tooltip, Typography } from "@mui/material";
 import { Icon } from "@iconify/react";
 import AppModal from "@/app/components/modals/AppModal";
 import Notification from "@/app/components/Notification";
@@ -142,8 +142,12 @@ function TextRows({ label, rows, max, onChange, keepFirst = false, errorAt, onTo
   </Stack>;
 }
 
-function LogoField({ label, value, onChange, onError, onPending, error }) {
+function LogoField({ side, value, defaultLogo, onChange, onError, onPending, error }) {
   const errorId = useId();
+  const label = `${value ? "Ganti" : "Unggah"} logo ${side}`;
+  const logoActionLabel = value ? `Hapus logo ${side}` : `Kembalikan logo bawaan ${side}`;
+  const hasLogoAction = Boolean(value || defaultLogo);
+  const thumbnailSx = { width: { xs: 52, sm: 72, md: 88 }, aspectRatio: "1", flexShrink: 0, borderRadius: 1 };
   const uploadVersion = useRef(0);
   const cancelPending = useRef(null);
   useEffect(() => {
@@ -190,12 +194,25 @@ function LogoField({ label, value, onChange, onError, onPending, error }) {
     };
     reader.readAsDataURL(file);
   }
-  return <Stack spacing={0.75} data-ticket-invalid={error ? "" : undefined}>
+  function toggleDefaultLogo() {
+    // Ignore pending uploads after removing or restoring the logo.
+    uploadVersion.current += 1;
+    onPending(false);
+    onChange(value ? null : defaultLogo);
+  }
+  return <Stack spacing={0.75} useFlexGap sx={{ position: "relative", minWidth: 0 }} data-ticket-invalid={error ? "" : undefined}>
     <Button component="label" variant="outlined" color={error ? "error" : "primary"}
-      sx={{ justifyContent: "flex-start", textAlign: "left", textTransform: "none", borderRadius: 2, gap: 1.75, p: 1.25 }}>
-      <Box component="img" src={value} alt="" sx={{ width: { xs: 72, sm: 88 }, height: { xs: 72, sm: 88 }, flexShrink: 0, objectFit: "contain", bgcolor: "white", borderRadius: 1, p: 0.5 }} />
+      sx={{ justifyContent: "flex-start", textAlign: "left", textTransform: "none", borderRadius: 2, gap: { xs: 1, sm: 1.5 }, p: 1.25, pr: hasLogoAction ? 6.5 : 1.25, minHeight: { xs: 86, sm: 94, md: 110 } }}>
+      {value ? (
+        <Box component="img" src={value} alt="" sx={{ ...thumbnailSx, objectFit: "contain", bgcolor: "white", p: 0.5 }} />
+      ) : (
+        <Box aria-hidden="true" sx={{ ...thumbnailSx, display: "grid", placeItems: "center", bgcolor: "action.hover", color: "text.secondary" }}>
+          <Icon icon="solar:gallery-linear" width={23} />
+        </Box>
+      )}
       <Box component="span" sx={{ minWidth: 0 }}>
         <Typography component="span" display="block" fontWeight={700}>{label}</Typography>
+        {!value && <Typography component="span" display="block" variant="caption" color="text.secondary">Tanpa logo</Typography>}
         <Typography component="span" display="block" variant="caption" color="text.secondary">
           JPG atau PNG, maksimal {TICKET_LOGO_MAX_MB} MB
         </Typography>
@@ -207,6 +224,14 @@ function LogoField({ label, value, onChange, onError, onPending, error }) {
         aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
         sx={{ position: "absolute", width: 1, height: 1, opacity: 0 }} />
     </Button>
+    {hasLogoAction && (
+      <Tooltip title={logoActionLabel}>
+        <IconButton type="button" aria-label={logoActionLabel} color={value ? "error" : "primary"} onClick={toggleDefaultLogo}
+          sx={{ position: "absolute", top: 4, right: 4, width: 44, height: 44 }}>
+          <Icon icon={value ? "solar:trash-bin-trash-linear" : "solar:restart-linear"} width={20} />
+        </IconButton>
+      </Tooltip>
+    )}
     {error && <FormHelperText id={errorId} error>{error}</FormHelperText>}
   </Stack>;
 }
@@ -231,6 +256,7 @@ export default function CreateTicketPage() {
   const request = useRef(null);
   const saving = useRef(false);
   const editorOpen = editor && !picker && !preview;
+  const formTemplate = form && getTicketTemplate(form.template_key, form.template_version);
   const validation = useTicketFormValidation(form, editorOpen && !checking && !busy, editorOpen && !correction);
   const unchangedCorrection = correction && preview && sameTicketContent(correction.originalContent, preview.content);
   const { contentRef, printIssue } = useTicketPrint(setPrintData, showError, () => setPrintData(null));
@@ -412,7 +438,7 @@ export default function CreateTicketPage() {
       {form && <Stack component="form" ref={validation.formRef} noValidate onSubmit={openPreview} spacing={formGap}>
         <Box component="fieldset" disabled={checking} sx={{ display: "flex", flexDirection: "column", gap: formGap, border: 0, m: 0, p: 0, minWidth: 0 }}>
         <Stack direction={{ xs: "column", sm: "row" }} gap={1} alignItems={{ sm: "center" }} justifyContent="space-between">
-          <Typography fontWeight={700}>{getTicketTemplate(form.template_key, form.template_version)?.name}</Typography>
+          <Typography fontWeight={700}>{formTemplate?.name}</Typography>
           {!correction && <Button variant="outlined" onClick={() => {
             setSelection(null);
             setPicker(true);
@@ -420,7 +446,7 @@ export default function CreateTicketPage() {
         </Stack>
         {section("Header dan logo", <>
           <Box sx={grid}>{["leftLogo", "rightLogo"].map((name, index) => <LogoField key={name}
-            label={index === 0 ? "Ganti logo kiri" : "Ganti logo kanan"} value={form.content[name]}
+            side={index === 0 ? "kiri" : "kanan"} value={form.content[name]} defaultLogo={formTemplate?.defaults[name]}
             onChange={(v) => update(name, v, true)}
             onPending={(pending) => { logoPending.current[name] = pending; }}
             error={validation.fieldError(name)}

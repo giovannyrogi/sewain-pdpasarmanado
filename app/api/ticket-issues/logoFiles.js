@@ -20,6 +20,7 @@ export async function prepareTicketLogos(content) {
   const errors = {};
   for (const [field, name] of Object.entries(fields)) {
     const source = content[field];
+    if (source === null) continue;
     if (source.startsWith("/")) {
       // The request validator permits only the built-in paths for this template.
       const buffer = await readFile(path.join(process.cwd(), "public", path.basename(source)));
@@ -66,6 +67,7 @@ export function ticketLogoPaths(folder, logos) {
 }
 
 export async function writeTicketLogos(folder, logos, created) {
+  if (!Object.keys(logos).length) return;
   await mkdir(root, { recursive: true });
   const directory = path.join(root, folder);
   await mkdir(directory);
