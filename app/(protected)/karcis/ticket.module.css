@@ -24,7 +24,7 @@
 .side + .side { border-left: 0.25mm dashed #666; }
 .side > * { min-width: 0; min-height: 0; }
 .heading { display: grid; grid-template-columns: 11mm 1fr 11mm; gap: 1.5mm; align-items: center; }
-.heading img { width: 11mm; height: 10mm; object-fit: contain; }
+.heading img { width: 12mm; height: 11mm; justify-self: center; object-fit: contain; }
 .headers { font-weight: 700; font-size: 8.5pt; max-height: 11.5mm; }
 .number { text-align: left; font-style: italic; white-space: nowrap; }
 .number strong { margin-left: 2mm; font-size: 11pt; font-style: normal; letter-spacing: 0.08em; }
@@ -51,7 +51,7 @@
   container-type: inline-size;
   position: relative;
   width: 100%;
-  max-width: 520px;
+  max-width: var(--preview-max-width, 520px);
   margin-inline: auto;
   aspect-ratio: var(--paper-ratio);
   overflow: hidden;

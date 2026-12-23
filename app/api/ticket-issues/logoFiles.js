@@ -10,7 +10,7 @@ import {
 
 const root = path.join(process.cwd(), "uploads", "karcis", "logo");
 const storedPrefix = "/uploads/karcis/logo/";
-const storedLogoPattern = /^\/uploads\/karcis\/logo\/(seri-[A-Z]{1,12}_[0-9]{1,9}-[0-9]{1,9}_issue-[1-9][0-9]*)\/(logo-(?:kiri|kanan)\.(?:jpg|png))$/;
+const storedLogoPattern = /^\/uploads\/karcis\/logo\/(seri-[A-Z]{1,12}_[0-9]{1,9}-[0-9]{1,9}_issue-[1-9][0-9]*(?:_correction-[1-9][0-9]*)?)\/(logo-(?:kiri|kanan)\.(?:jpg|png))$/;
 const fields = { leftLogo: "logo-kiri", rightLogo: "logo-kanan" };
 const dataUrl = (buffer, extension) =>
   `data:image/${extension === "jpg" ? "jpeg" : "png"};base64,${buffer.toString("base64")}`;
@@ -54,10 +54,10 @@ export function ticketLogoDataUrls(logos) {
     [field, dataUrl(buffer, path.extname(name).slice(1))]));
 }
 
-export function ticketLogoFolder(issue, id) {
+export function ticketLogoFolder(issue, id, correctionId) {
   const first = formatTicketNumber(issue.first_number, issue.digits);
   const last = formatTicketNumber(issue.last_number, issue.digits);
-  return `seri-${issue.series}_${first}-${last}_issue-${id}`;
+  return `seri-${issue.series}_${first}-${last}_issue-${id}${correctionId ? `_correction-${correctionId}` : ""}`;
 }
 
 export function ticketLogoPaths(folder, logos) {

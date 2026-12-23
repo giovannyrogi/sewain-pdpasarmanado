@@ -1,4 +1,9 @@
 export const MAX_TICKETS_PER_ISSUE = 1000;
+export const MAX_TICKET_NUMBER = 999999999;
+export const MAX_TICKET_CORRECTION_REASON = 500;
+export const isTicketSeries = (series) => /^[A-Z]{1,12}$/.test(series);
+export const normalizeTicketSeries = (series) =>
+  typeof series === "string" ? series.trim().toUpperCase() : "";
 export const TICKET_LOGO_MAX_MB = 3;
 export const TICKET_LOGO_MAX_BYTES = TICKET_LOGO_MAX_MB * 1024 * 1024;
 const TICKET_LOGO_MAX_ENCODED_LENGTH = 4 * Math.ceil(TICKET_LOGO_MAX_BYTES / 3) + "data:image/jpeg;base64,".length;
@@ -36,6 +41,7 @@ export function getTicketTemplate(key, version) {
 }
 
 export const formatTicketNumber = (number, digits) => String(number).padStart(digits, "0");
+export const normalizeTicketNumberInput = (value) => value.replace(/[^0-9]/g, "").replace(/^0+/, "");
 
 const readText = (value) => typeof value === "string" ? value.trim() : "";
 export const getTicketFooterLines = (footer) =>
@@ -43,27 +49,41 @@ export const getTicketFooterLines = (footer) =>
 const integer = (value) => /^\d+$/.test(String(value ?? "")) ? Number(value) : NaN;
 const logoPattern = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 
+export const TICKET_NO_CHANGES_MESSAGE = "Belum ada perubahan pada karcis.";
+
+// Compare the normalized output of validateTicketIssue, including both logos.
+export function sameTicketContent(first, second) {
+  return Object.entries(first).every(([field, value]) =>
+    Array.isArray(value)
+      ? value.length === second[field].length && value.every((line, index) => line === second[field][index])
+      : Object.is(value, second[field]));
+}
+
 export function validateTicketIssue(input) {
   const data = input && typeof input === "object" ? input : {};
   const errors = {};
   const template = getTicketTemplate(data.template_key, data.template_version);
   if (!template) errors.template = "Pilih template yang tersedia.";
 
-  const series = readText(data.series).toUpperCase();
+  const series = normalizeTicketSeries(data.series);
   const first_number = integer(data.first_number);
   const last_number = integer(data.last_number);
   const digits = integer(data.digits);
-  if (!/^[A-Z]{1,12}$/.test(series)) errors.series = "Gunakan 1–12 huruf, misalnya K atau AB.";
-  if (!(first_number >= 1 && first_number <= 999999999)) errors.first_number = "Isi angka 1–999999999.";
-  if (!(last_number >= 1 && last_number <= 999999999)) {
-    errors.last_number = "Isi angka 1–999999999.";
-  } else if (last_number < first_number) {
-    errors.last_number = "Tidak boleh kurang dari nomor awal.";
-  } else if (last_number - first_number >= MAX_TICKETS_PER_ISSUE) {
+  if (!isTicketSeries(series)) errors.series = "Gunakan 1–12 huruf, misalnya K atau AB.";
+  if (data.first_number === "" || data.first_number == null) errors.first_number = "Isi nomor awal.";
+  else if (!(first_number >= 1 && first_number <= MAX_TICKET_NUMBER)) errors.first_number = "Gunakan angka 1–999999999.";
+  if (data.last_number === "" || data.last_number == null) errors.last_number = "Isi nomor akhir.";
+  else if (!(last_number >= 1 && last_number <= MAX_TICKET_NUMBER)) {
+    errors.last_number = "Gunakan angka 1–999999999.";
+  } else if (!errors.first_number && last_number < first_number) {
+    errors.last_number = "Nomor akhir tidak boleh lebih kecil dari nomor awal.";
+  } else if (!errors.first_number && last_number - first_number >= MAX_TICKETS_PER_ISSUE) {
     errors.last_number = `Maksimal ${MAX_TICKETS_PER_ISSUE} karcis per penerbitan.`;
   }
-  if (!(digits >= 1 && digits <= 9) || (Number.isFinite(last_number) && String(last_number).length > digits)) {
-    errors.digits = "Gunakan 1–9 digit yang cukup untuk nomor akhir.";
+  if (!(digits >= 1 && digits <= 9)) {
+    errors.digits = "Isi jumlah digit dari 1 sampai 9.";
+  } else if (!errors.last_number && String(last_number).length > digits) {
+    errors.digits = `Nomor akhir membutuhkan minimal ${String(last_number).length} digit.`;
   }
 
   const content = {};

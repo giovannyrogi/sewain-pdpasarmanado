@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadAppModule } from "./helpers/load-app-module.mjs";
+
+const content = { headers: ["Perumda"], title: "Karcis", description: "Iuran", amount: 1000 };
+const issue = {
+  id: "42", revision: 2, issued_by: 7, template_key: "market-classic",
+  template_version: 1, series: "K", first_number: 1, last_number: 5, digits: 6,
+  content: { ...content, description: "Salah isi", leftLogo: "/old.png" },
+};
+const options = (pool, user, logos = {}) => ({
+  globals: { Request, Response, URL },
+  mocks: {
+    "@/lib/dbConfig": pool,
+    "@/app/utils/auth": { requireRole: async () => ({ user }) },
+    "./logoFiles": {
+      prepareTicketLogos: async () => ({ logos: {}, errors: {} }),
+      cleanupTicketLogos: async () => {},
+      loadTicketIssueLogos: async (row) => row,
+      ticketLogoDataUrls: () => ({}),
+      ticketLogoFolder: (_, id, revisionId) => `issue-${id}-correction-${revisionId}`,
+      ticketLogoPaths: (folder) => ({ leftLogo: `/${folder}/logo.png` }),
+      writeTicketLogos: async () => {},
+      ...logos,
+    },
+  },
+});
+
+test("informasi seri memakai nomor tertinggi; seri baru, penuh, dan invalid ditangani", async () => {
+  let highest = 5;
+  let calls = 0;
+  const { GET } = await loadAppModule("app/api/ticket-issues/route.js", options({
+    async query(sql, values) {
+      calls++;
+      assert.match(sql, /max\(last_number\).*WHERE series = \$1/);
+      assert.equal(values[0], "K");
+      return { rows: [{ highest_number: highest }] };
+    },
+  }, { id: 7, role_id: 2 }));
+  const get = (v) => GET(new Request(`http://localhost/api/ticket-issues?series=${v}`));
+  assert.deepEqual((await (await get("%20k%20")).json()).data, { series: "K", highest_number: 5, next_number: 6 });
+  highest = null;
+  assert.equal((await (await get("K")).json()).data.next_number, 1);
+  highest = 999999999;
+  assert.equal((await (await get("K")).json()).data.next_number, null);
+  assert.equal((await get("K9")).status, 400);
+  assert.equal(calls, 3);
+});
+
+test("detail cetak ulang membaca isi terbaru dan hanya mengizinkan edit penerbit atau Superadmin", async () => {
+  let user = { id: 8, role_id: 2 };
+  const route = await loadAppModule("app/api/ticket-issues/route.js", {
+    ...options({ async query() { return { rows: [{ ...issue, content }] }; } }, user),
+    globals: { Request, Response, URL },
+  });
+  const get = async () => (await (await route.GET(new Request("http://localhost/api/ticket-issues?id=42"))).json()).data;
+  assert.equal((await get()).can_edit, false);
+  user.id = 7;
+  assert.equal((await get()).can_edit, true);
+  user.id = 8;
+  user.role_id = 1;
+  const admin = await get();
+  assert.equal(admin.can_edit, true);
+  assert.equal(admin.content.description, "Iuran");
+  assert.equal("issued_by" in admin, false);
+});
+
+test("daftar penerbitan mengambil harga per karcis dari isi yang tersimpan", async () => {
+  const { GET } = await loadAppModule("app/api/ticket-issues/route.js", options({
+    async query(sql) {
+      if (sql.includes("count(*)")) return { rows: [{ total: "2" }] };
+      assert.match(sql, /content->>'amount' AS amount/);
+      return { rows: [{ id: "42", amount: "50000" }, { id: "43", amount: "0" }] };
+    },
+  }, { id: 7, role_id: 2 }));
+  const response = await GET(new Request("http://localhost/api/ticket-issues?page=1"));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).data.map(({ amount }) => amount), ["50000", "0"]);
+});
+
+test("koreksi mengunci nomor dan menyimpan jejak; akses, konflik, dan kegagalan file tidak mengubah data", async () => {
+  for (const scenario of ["owner", "admin", "forbidden", "stale", "missingReason", "disk"]) {
+    const queries = [];
+    let cleaned = false;
+    let released = false;
+    const client = {
+      async query(sql, params = []) {
+        queries.push([sql, params]);
+        if (sql.includes("FOR UPDATE")) return { rows: [issue] };
+        if (sql.includes("nextval")) return { rows: [{ id: "12" }] };
+        return { rows: [] };
+      },
+      release() { released = true; },
+    };
+    const user = { id: ["owner", "stale", "disk"].includes(scenario) ? 7 : 8,
+      role_id: scenario === "admin" ? 1 : 2, full_name: "Petugas" };
+    const { PATCH } = await loadAppModule("app/api/ticket-issues/route.js", options(
+      { async connect() { return client; } }, user, {
+        async cleanupTicketLogos() { cleaned = true; },
+        async writeTicketLogos() { if (scenario === "disk") throw new Error("uji gagal tulis"); },
+      },
+    ));
+    const response = await PATCH(new Request("http://localhost/api/ticket-issues?id=42", {
+      method: "PATCH",
+      body: JSON.stringify({
+        series: "C", first_number: 999, revision: scenario === "stale" ? 1 : 2,
+        reason: scenario === "missingReason" ? " " : " Perbaiki nama iuran ", content,
+      }),
+    }));
+    const update = queries.find(([sql]) => sql.startsWith("UPDATE"));
+    if (scenario === "owner" || scenario === "admin") {
+      assert.equal(response.status, 200);
+      assert.equal(update[0], "UPDATE ticket_issues SET content = $2, revision = $3 WHERE id = $1");
+      assert.equal(update[1][2], 3);
+      const audit = queries.find(([sql]) => sql.includes("INSERT INTO ticket_issue_revisions"))[1];
+      assert.equal(JSON.parse(audit[3]).description, "Salah isi");
+      assert.equal(JSON.parse(audit[4]).description, "Iuran");
+      assert.equal(JSON.parse(audit[4]).leftLogo, "/issue-42-correction-12/logo.png");
+      assert.equal(audit[5], "Perbaiki nama iuran");
+      assert.equal(audit[6], user.id);
+      assert.equal(queries.at(-1)[0], "COMMIT");
+    } else {
+      assert.equal(response.status, { forbidden: 403, stale: 409, missingReason: 422, disk: 500 }[scenario]);
+      assert.equal(queries.some(([sql]) => sql === "COMMIT"), false);
+      if (scenario === "disk") {
+        assert.equal(queries.at(-1)[0], "ROLLBACK");
+        assert.equal(cleaned, true);
+      } else assert.equal(update, undefined);
+    }
+    assert.equal(released, scenario !== "missingReason");
+  }
+});
+
+test("koreksi tanpa perubahan ditolak, tetapi penggantian logo saja bisa disimpan", async () => {
+  const storedLogo = "data:image/png;base64,YQ==";
+  const otherLogo = "data:image/png;base64,Yg==";
+  for (const [leftLogo, expectedStatus] of [[storedLogo, 422], [otherLogo, 200]]) {
+    const queries = [];
+    let writes = 0;
+    const { PATCH } = await loadAppModule("app/api/ticket-issues/route.js", options({
+      async connect() {
+        return {
+          async query(sql) {
+            queries.push(sql);
+            if (sql.includes("FOR UPDATE")) return { rows: [issue] };
+            if (sql.includes("nextval")) return { rows: [{ id: "12" }] };
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+    }, { id: 7, role_id: 2 }, {
+      loadTicketIssueLogos: async (row) => ({
+        ...row, content: { ...row.content, leftLogo: storedLogo },
+      }),
+      writeTicketLogos: async () => { writes++; },
+    }));
+    const response = await PATCH(new Request("http://localhost/api/ticket-issues?id=42", {
+      method: "PATCH",
+      body: JSON.stringify({
+        revision: 2, reason: "Koreksi logo",
+        content: { ...issue.content, leftLogo, amount: "01000", description: " Salah isi ", rules: [" "] },
+      }),
+    }));
+    assert.equal(response.status, expectedStatus);
+    if (expectedStatus === 422) {
+      assert.equal((await response.json()).message, "Belum ada perubahan pada karcis.");
+      assert.equal(queries.length, 3);
+      assert.equal(queries.at(-1), "ROLLBACK");
+      assert.equal(writes, 0);
+    } else {
+      assert.equal(queries.at(-1), "COMMIT");
+      assert.equal(writes, 1);
+    }
+  }
+});

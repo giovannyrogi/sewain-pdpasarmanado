@@ -81,11 +81,11 @@ function SheetTickets({ issue, start, count, paper }) {
   </div>;
 }
 
-export function TicketPaperPreview({ issue, paper, page }) {
+export function TicketPaperPreview({ issue, paper, page, expanded = false }) {
   const capacity = getTicketsPerSheet(paper);
   const start = issue.first_number + (page - 1) * capacity;
   return <div className={styles.paperPreview}
-    style={{ "--paper-width": `${paper.width}mm`, "--paper-height": `${paper.height}mm`, "--paper-ratio": `${paper.width} / ${paper.height}`, "--paper-margin": `${margin}mm` }}>
+    style={{ "--paper-width": `${paper.width}mm`, "--paper-height": `${paper.height}mm`, "--paper-ratio": `${paper.width} / ${paper.height}`, "--paper-margin": `${margin}mm`, "--preview-max-width": expanded ? "760px" : "520px" }}>
     <div className={styles.paperCanvas}>
       <SheetTickets issue={issue} start={start} count={Math.min(capacity, issue.last_number - start + 1)} paper={paper} />
     </div>

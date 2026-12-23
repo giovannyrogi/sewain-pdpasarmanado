@@ -8,6 +8,7 @@ import DataTableShell from "@/app/components/data-table/DataTableShell";
 import ReusableAntTable from "@/app/components/data-table/ReusableAntTable";
 import TableActionButton from "@/app/components/data-table/TableActionButton";
 import PageHeaderAction from "@/app/components/page-header/PageHeaderAction";
+import { formatRupiahInput } from "@/app/utils/rupiahInput";
 import { formatTicketNumber, getTicketTemplate } from "@/app/utils/ticketIssue";
 import { TicketPrintSource, useTicketPrint } from "./TicketSheet";
 
@@ -15,7 +16,7 @@ const formatDate = new Intl.DateTimeFormat("id-ID", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Makassar",
 });
 
-export default function TicketIssueList({ onCreate, onCopy, onError, createDisabled, refreshVersion = 0, children }) {
+export default function TicketIssueList({ onCreate, onCopy, onEdit, onError, createDisabled, refreshVersion = 0, children }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState([]);
@@ -80,11 +81,17 @@ export default function TicketIssueList({ onCreate, onCopy, onError, createDisab
     { title: "Rentang nomor", key: "range", width: 205, render: (_, row) =>
       `Seri ${row.series} · ${formatTicketNumber(row.first_number, row.digits)}–${formatTicketNumber(row.last_number, row.digits)}` },
     { title: "Jumlah", key: "count", width: 80, render: (_, row) => row.last_number - row.first_number + 1 },
+    { title: "Harga Karcis", dataIndex: "amount", key: "amount", width: 160, align: "right",
+      render: (value) => <span style={{ whiteSpace: "nowrap" }}>{formatRupiahInput(value) || "-"}</span> },
     { title: "Penerbit", dataIndex: "issuer_name", key: "issuer", width: 160 },
     { title: "Waktu (WITA)", dataIndex: "issued_at", key: "issued_at", width: 165, render: (value) => formatDate.format(new Date(value)) },
-    { title: "Aksi", key: "actions", width: 104, align: "center", render: (_, row) =>
+    { title: "Aksi", key: "actions", width: 145, align: "center", render: (_, row) =>
       <Stack direction="row" spacing={0.75} justifyContent="center">
-        <TableActionButton title="Pakai Format Ini" icon="solar:copy-bold-duotone" color="info"
+        {row.can_edit && (
+          <TableActionButton title="Edit Isi Karcis" icon="solar:pen-bold-duotone" color="info"
+            disabled={createDisabled || printing} onClick={() => onEdit(row.id)} />
+        )}
+        <TableActionButton title="Pakai Format Ini" icon="solar:copy-bold-duotone" color="success"
           disabled={createDisabled} onClick={() => onCopy(row.id)} />
         <TableActionButton title="Cetak Ulang" icon="solar:printer-bold-duotone" color="primary"
           disabled={printing} onClick={() => reprint(row.id)} />
@@ -112,7 +119,7 @@ export default function TicketIssueList({ onCreate, onCopy, onError, createDisab
       onSearchChange={(value) => { setSearch(value); setPage(1); }}>
       <ReusableAntTable rowKey="id" columns={columns} dataSource={rows} loading={loading}
         locale={{ emptyText: loadError ? "—" : search.trim() ? "Tidak ada hasil pencarian." : "Belum ada penerbitan karcis." }}
-        scroll={{ x: 1124 }} pagination={{ current: page, total, pageSize: 10, showSizeChanger: false }}
+        scroll={{ x: 1325 }} pagination={{ current: page, total, pageSize: 10, showSizeChanger: false }}
         onChange={(pagination) => setPage(pagination.current)} />
     </DataTableShell>
     <TicketPrintSource contentRef={contentRef} issue={printData} />

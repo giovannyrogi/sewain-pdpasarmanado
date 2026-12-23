@@ -1,32 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import axios from "axios";
-import { Box, Button, Chip, MenuItem, Pagination, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Box, Button, ButtonBase, Chip, FormHelperText, MenuItem, Pagination, Paper, Stack, TextField, Tooltip, Typography } from "@mui/material";
 import { Icon } from "@iconify/react";
 import AppModal from "@/app/components/modals/AppModal";
 import Notification from "@/app/components/Notification";
+import FormMessage from "@/app/components/forms/FormMessage";
 import TicketIssueList from "../TicketIssueList";
-import { formatTicketNumber, getTicketFooterLines, getTicketTemplate, TICKET_LOGO_FORMAT_ERROR, TICKET_LOGO_MAX_BYTES, TICKET_LOGO_MAX_MB, TICKET_LOGO_MAX_PIXELS, TICKET_TEMPLATES, validateTicketIssue } from "@/app/utils/ticketIssue";
+import TicketSeriesMessage from "../TicketSeriesMessage";
+import { useTicketFormValidation } from "../useTicketFormValidation";
+import { formatRupiahInput, parseRupiahInput } from "@/app/utils/rupiahInput";
+import { formatTicketNumber, getTicketFooterLines, getTicketTemplate, MAX_TICKET_CORRECTION_REASON, normalizeTicketNumberInput, sameTicketContent, TICKET_LOGO_FORMAT_ERROR, TICKET_LOGO_MAX_BYTES, TICKET_LOGO_MAX_MB, TICKET_LOGO_MAX_PIXELS, TICKET_NO_CHANGES_MESSAGE, TICKET_TEMPLATES, validateTicketIssue } from "@/app/utils/ticketIssue";
 import { getTicketsPerSheet, TICKET_PAPERS, TicketPair, TicketPaperPreview, TicketPreview, TicketPrintSource, useTicketPrint } from "../TicketSheet";
 import styles from "../ticket.module.css";
 
 const startingValues = { series: "K", first_number: "", last_number: "", digits: 6 };
 const sample = { series: "K", first_number: 1, last_number: 1, digits: 6 };
-const grid = { display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" } };
-const fieldNames = { headers: "Header", rules: "Informasi tambahan", title: "Judul", description: "Nama iuran", unit: "Satuan", footer: "Footer",
-  series: "Kode seri", first_number: "Nomor awal", last_number: "Nomor akhir", digits: "Jumlah digit",
-  amount: "Nominal", leftLogo: "Logo kiri", rightLogo: "Logo kanan" };
-function firstValidationMessage(errors) {
-  const [entry] = Object.entries(errors || {});
-  if (!entry) return "";
-  const [key, message] = entry;
-  const [field, row] = key.split(".");
-  return fieldNames[field] ? `${fieldNames[field]}${row === undefined ? "" : ` ${Number(row) + 1}`} — ${message}` : message;
-}
+const formGap = { xs: 2.5, sm: 3 };
+const grid = { display: "grid", gap: formGap, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" } };
+const formHelperText = { sx: { mx: 0 } };
 const modalClose = { closeOnBackdrop: false, closeOnEscape: false };
 const footerSx = { pt: 2, borderTop: 1, borderColor: "divider" };
-const actionSx = { borderRadius: 2, fontWeight: 700, textTransform: "none", minHeight: 42 };
+const actionSx = { borderRadius: 2, fontWeight: 700, textTransform: "none", minHeight: 44 };
 const cancelSx = (theme) => ({
   ...actionSx,
   color: theme.palette.text.primary,
@@ -40,6 +36,7 @@ const templateValue = (template) => `${template.key}:${template.version}`;
 
 function PrintPreview({ issue, paperCode, onPaperChange, disabled }) {
   const [page, setPage] = useState(1);
+  const [expanded, setExpanded] = useState(false);
   const paper = TICKET_PAPERS[paperCode];
   const count = issue.last_number - issue.first_number + 1;
   const perSheet = getTicketsPerSheet(paper);
@@ -50,8 +47,8 @@ function PrintPreview({ issue, paperCode, onPaperChange, disabled }) {
     ["Jumlah", `${count} karcis`],
   ];
 
-  return <Stack spacing={2}>
-    <Box component="dl" sx={{ ...grid, gridTemplateColumns: { xs: "1fr", sm: "1fr 2fr 1fr" }, gap: 1, m: 0 }}>
+  return <Stack spacing={formGap}>
+    <Box component="dl" sx={{ ...grid, gridTemplateColumns: { xs: "1fr", sm: "1fr 2fr 1fr" }, gap: { xs: 1.5, sm: 2 }, m: 0 }}>
       {summary.map(([label, value]) => (
         <Paper key={label} component="div" variant="outlined" sx={{ px: 1.5, py: 1, borderRadius: 2, bgcolor: "action.hover" }}>
           <Typography component="dt" variant="caption" color="text.secondary">{label}</Typography>
@@ -59,15 +56,15 @@ function PrintPreview({ issue, paperCode, onPaperChange, disabled }) {
         </Paper>
       ))}
     </Box>
-    <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: "action.hover" }}>
-      <Stack spacing={2}>
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: "center" }}>
+    <Paper variant="outlined" sx={{ p: { xs: 1.75, sm: 2.5 }, borderRadius: 2, bgcolor: "action.hover" }}>
+      <Stack spacing={formGap}>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={2} justifyContent="space-between" alignItems={{ sm: "center" }}>
           <Stack alignItems="flex-start" spacing={0.5}>
             <Typography fontWeight={700}>Pratinjau Lembar</Typography>
             <Chip size="small" variant="outlined" label={`${pageCount} lembar · Maks. ${perSheet} karcis per lembar`} />
           </Stack>
           <TextField select size="small" label="Ukuran kertas" value={paperCode} disabled={disabled}
-            sx={{ width: { xs: "100%", sm: 200 } }} onChange={(event) => {
+            sx={{ width: { xs: "100%", sm: 200 }, "& .MuiInputBase-root": { minHeight: 44 } }} onChange={(event) => {
               onPaperChange(event.target.value);
               setPage(1);
             }}>
@@ -75,19 +72,40 @@ function PrintPreview({ issue, paperCode, onPaperChange, disabled }) {
               <MenuItem key={code} value={code}>{code} ({width} × {height} mm)</MenuItem>)}
           </TextField>
         </Stack>
-        <Box sx={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
+        <Box sx={{ position: "relative", width: "100%", maxWidth: 520, alignSelf: "center" }}>
           <TicketPaperPreview issue={issue} paper={paper} page={page} />
+          <Tooltip title="Perbesar pratinjau lembar">
+            <ButtonBase aria-label="Perbesar pratinjau lembar" disabled={disabled} onClick={() => setExpanded(true)}
+              sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", alignItems: "flex-start", justifyContent: "flex-end",
+                p: 1, cursor: "zoom-in", "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } }}>
+              <Box component="span" sx={{ display: "grid", placeItems: "center", width: 44, height: 44,
+                borderRadius: 1, bgcolor: "background.paper", color: "text.primary", boxShadow: 2 }}>
+                <Icon icon="solar:maximize-square-minimalistic-linear" width={22} />
+              </Box>
+            </ButtonBase>
+          </Tooltip>
         </Box>
-        <Stack alignItems="center" spacing={0.75}>
+        <Stack alignItems="center" spacing={1.25}>
           <Typography variant="caption" color="text.secondary" aria-live="polite">Lembar {page} dari {pageCount}</Typography>
           {pageCount > 1 && <Pagination count={pageCount} page={page} onChange={(_, next) => setPage(next)}
-            size="small" siblingCount={0} boundaryCount={1} disabled={disabled} aria-label="Navigasi lembar pratinjau" />}
+            siblingCount={0} boundaryCount={1} disabled={disabled} aria-label="Navigasi lembar pratinjau"
+            sx={{ "& .MuiPagination-ul": { justifyContent: "center", rowGap: 0.75 },
+              "& .MuiPaginationItem-root": { minWidth: 40, height: 44, mx: 0.25 } }} />}
         </Stack>
       </Stack>
     </Paper>
     <Typography variant="caption" color="text.secondary">
       Di dialog cetak, gunakan ukuran {paperCode} yang sama dan skala 100%. Jika F4 tidak tersedia, pilih ukuran khusus 210 × 330 mm.
     </Typography>
+    <AppModal open={expanded} onClose={() => setExpanded(false)} title={`Pratinjau Lembar ${page} dari ${pageCount}`}
+      titleDescription={`Ukuran kertas ${paperCode}`} width={860} icon="solar:maximize-square-minimalistic-linear">
+      {/* Use the same HTML sheet so text remains sharp when enlarged. */}
+      <Box role="region" tabIndex={0} aria-label="Lembar karcis diperbesar" sx={{ overflowX: "auto", pb: 1.25 }}>
+        <Box sx={{ minWidth: 620 }}>
+          <TicketPaperPreview issue={issue} paper={paper} page={page} expanded />
+        </Box>
+      </Box>
+    </AppModal>
   </Stack>;
 }
 
@@ -100,26 +118,32 @@ function createRequestId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function TextRows({ label, rows, max, onChange, keepFirst = false }) {
-  return <Stack spacing={1.5}>
+function TextRows({ label, rows, max, onChange, keepFirst = false, errorAt, onTouch }) {
+  return <Stack spacing={2}>
     <Typography variant="body2" color="text.secondary">{rows.length} dari {max} baris</Typography>
-    {rows.map((row, index) => (
-      <Stack direction="row" spacing={1} key={index} alignItems="flex-start">
-        <TextField fullWidth label={`${label} ${index + 1}`} value={row}
-          onChange={(e) => onChange(rows.map((value, i) => i === index ? e.target.value : value))} />
-        <Button type="button" aria-label={`Hapus ${label} ${index + 1}`} disabled={index === 0 && keepFirst}
-          sx={{ minWidth: 44, minHeight: 48 }} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
-          <Icon icon="solar:trash-bin-trash-linear" width={20} />
-        </Button>
-      </Stack>
-    ))}
+    {rows.map((row, index) => {
+      const error = errorAt(index);
+      return (
+        <Stack direction="row" spacing={1.25} key={index} alignItems="flex-start">
+          <TextField fullWidth label={`${label} ${index + 1}`} value={row} error={Boolean(error)}
+            slotProps={{ formHelperText }}
+            helperText={error} data-ticket-invalid={error ? "" : undefined} onBlur={() => onTouch(index)}
+            onChange={(e) => onChange(rows.map((value, i) => i === index ? e.target.value : value))} />
+          <Button type="button" aria-label={`Hapus ${label} ${index + 1}`} disabled={index === 0 && keepFirst}
+            sx={{ minWidth: 44, minHeight: 48, flexShrink: 0 }} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
+            <Icon icon="solar:trash-bin-trash-linear" width={20} />
+          </Button>
+        </Stack>
+      );
+    })}
     <Button type="button" fullWidth variant="outlined" startIcon={<Icon icon="solar:add-circle-bold-duotone" />}
       disabled={rows.length >= max} sx={{ ...actionSx, minHeight: 44 }}
       onClick={() => onChange([...rows, ""])}>Tambah baris {label.toLowerCase()}</Button>
   </Stack>;
 }
 
-function LogoField({ label, value, onChange, onError, onPending }) {
+function LogoField({ label, value, onChange, onError, onPending, error }) {
+  const errorId = useId();
   const uploadVersion = useRef(0);
   const cancelPending = useRef(null);
   useEffect(() => {
@@ -166,25 +190,32 @@ function LogoField({ label, value, onChange, onError, onPending }) {
     };
     reader.readAsDataURL(file);
   }
-  return <Stack spacing={0.75}>
-    <Button component="label" variant="outlined"
-      sx={{ justifyContent: "flex-start", textAlign: "left", textTransform: "none", borderRadius: 2, gap: 1.5 }}>
-      <Box component="img" src={value} alt="" sx={{ width: { xs: 64, sm: 80 }, height: { xs: 64, sm: 80 }, flexShrink: 0, objectFit: "contain", bgcolor: "white", borderRadius: 1, p: 0.5 }} />
-      <Box component="span">
+  return <Stack spacing={0.75} data-ticket-invalid={error ? "" : undefined}>
+    <Button component="label" variant="outlined" color={error ? "error" : "primary"}
+      sx={{ justifyContent: "flex-start", textAlign: "left", textTransform: "none", borderRadius: 2, gap: 1.75, p: 1.25 }}>
+      <Box component="img" src={value} alt="" sx={{ width: { xs: 72, sm: 88 }, height: { xs: 72, sm: 88 }, flexShrink: 0, objectFit: "contain", bgcolor: "white", borderRadius: 1, p: 0.5 }} />
+      <Box component="span" sx={{ minWidth: 0 }}>
         <Typography component="span" display="block" fontWeight={700}>{label}</Typography>
         <Typography component="span" display="block" variant="caption" color="text.secondary">
           JPG atau PNG, maksimal {TICKET_LOGO_MAX_MB} MB
         </Typography>
+        <Typography component="span" display="block" variant="caption" color="text.secondary">
+          Disarankan 512 × 512 piksel
+        </Typography>
       </Box>
       <Box component="input" type="file" accept=".jpg,.jpeg,.png,image/png,image/jpeg" aria-label={label} onChange={upload}
+        aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
         sx={{ position: "absolute", width: 1, height: 1, opacity: 0 }} />
     </Button>
+    {error && <FormHelperText id={errorId} error>{error}</FormHelperText>}
   </Stack>;
 }
 
 export default function CreateTicketPage() {
   const [selection, setSelection] = useState(null);
   const [form, setForm] = useState(null);
+  const [correction, setCorrection] = useState(null);
+  const [reason, setReason] = useState("");
   const [picker, setPicker] = useState(false);
   const [editor, setEditor] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -192,7 +223,6 @@ export default function CreateTicketPage() {
   const [printData, setPrintData] = useState(null);
   const [notice, setNotice] = useState(null);
   const showError = useCallback((message) => setNotice({ message, severity: "error" }), []);
-  const logoErrors = useRef({});
   const logoPending = useRef({});
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -200,22 +230,37 @@ export default function CreateTicketPage() {
   const measurement = useRef(null);
   const request = useRef(null);
   const saving = useRef(false);
+  const editorOpen = editor && !picker && !preview;
+  const validation = useTicketFormValidation(form, editorOpen && !checking && !busy, editorOpen && !correction);
+  const unchangedCorrection = correction && preview && sameTicketContent(correction.originalContent, preview.content);
   const { contentRef, printIssue } = useTicketPrint(setPrintData, showError, () => setPrintData(null));
 
-  async function copyIssue(id) {
+  async function loadIssueForm(id, edit = false) {
     setBusy(true);
     setNotice(null);
     try {
       const { data: { data: item } } = await axios.get("/api/ticket-issues", { params: { id } });
+      if (edit && !item.can_edit) {
+        showError("Anda tidak dapat mengedit penerbitan ini.");
+        return;
+      }
       if (!getTicketTemplate(item.template_key, item.template_version)) throw new Error();
       request.current = null;
-      logoErrors.current = {};
+      validation.reset();
       logoPending.current = {};
-      setForm({ ...startingValues, template_key: item.template_key, template_version: item.template_version,
-        series: item.series, digits: item.digits, content: item.content });
+      setCorrection(edit ? {
+        id: item.id, revision: item.revision, originalContent: validateTicketIssue(item).issue.content,
+      } : null);
+      setReason("");
+      setForm({
+        ...startingValues,
+        template_key: item.template_key, template_version: item.template_version,
+        series: item.series, digits: item.digits, content: item.content,
+        ...(edit ? { first_number: item.first_number, last_number: item.last_number } : {}),
+      });
       setEditor(true);
     } catch (error) {
-      showError(error.response?.status === 404 ? "Penerbitan tidak ditemukan." : "Format karcis gagal dimuat.");
+      showError(error.response?.status === 404 ? "Penerbitan tidak ditemukan." : "Data karcis gagal dimuat.");
     } finally {
       setBusy(false);
     }
@@ -223,6 +268,7 @@ export default function CreateTicketPage() {
 
   const update = (field, value, inContent = false) => {
     request.current = null;
+    validation.clear(field);
     setForm((old) => inContent ? { ...old, content: { ...old.content, [field]: value } } : { ...old, [field]: value });
   };
   const useTemplate = () => {
@@ -239,7 +285,7 @@ export default function CreateTicketPage() {
       content: { ...selection.defaults, headers: selection.defaults.headers.slice(0, 1) },
     });
     request.current = null;
-    logoErrors.current = {};
+    validation.reset();
     logoPending.current = {};
     setPicker(false);
     setEditor(true);
@@ -252,34 +298,51 @@ export default function CreateTicketPage() {
       showError("Tunggu logo selesai dimuat.");
       return;
     }
-    const next = validateTicketIssue(form);
-    const validation = firstValidationMessage({ ...logoErrors.current, ...next.errors });
-    if (validation) { showError(validation); return; }
+    if (Object.values({ ...validation.external, ...validation.errors }).some(Boolean)) {
+      validation.showErrors();
+      if (validation.errors.template) showError(validation.errors.template);
+      return;
+    }
     setChecking(true);
     try {
       await document.fonts.ready;
       for (const element of measurement.current.querySelectorAll("[data-ticket-fit]")) {
         if (element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1) {
-          showError(`${fieldNames[element.dataset.ticketFit]} melebihi ruang cetak.`);
+          validation.showErrors({ [element.dataset.ticketFit]: "Isian melebihi ruang cetak. Persingkat teks." });
           return;
         }
       }
-      await axios.post("/api/ticket-issues?preview=1", next.issue);
-      setPreview(next.issue);
+      // Koreksi memakai nomor yang sudah tercatat, jadi bukan penerbitan baru.
+      if (!correction) await axios.post("/api/ticket-issues?preview=1", validation.issue);
+      setPreview(validation.issue);
     } catch (error) {
       const { status, data } = error.response || {};
-      showError(firstValidationMessage(data?.errors) || (status === 409 || status === 422 ? data.message : "Pratinjau karcis gagal disiapkan."));
+      if (Object.keys(data?.errors || {}).length) validation.showErrors(data.errors);
+      else showError([409, 422].includes(status) && data?.message ? data.message : "Pratinjau karcis gagal disiapkan.");
     } finally {
       setChecking(false);
     }
   };
 
   async function saveAndPrint() {
-    if (saving.current) return;
+    if (saving.current || !preview || (correction && (unchangedCorrection || !reason.trim()))) return;
     saving.current = true;
     setBusy(true);
     setNotice(null);
     try {
+      if (correction) {
+        await axios.patch("/api/ticket-issues", {
+          revision: correction.revision, content: preview.content,
+          reason: reason.trim(),
+        }, { params: { id: correction.id } });
+        setPreview(null);
+        setEditor(false);
+        setForm(null);
+        setCorrection(null);
+        setNotice({ severity: "success", message: "Isi karcis diperbarui. Nomor karcis tetap sama." });
+        setRefreshVersion((version) => version + 1);
+        return;
+      }
       request.current ??= createRequestId();
       const { data } = await axios.post("/api/ticket-issues", { ...preview, request_id: request.current });
       setPreview(null);
@@ -291,60 +354,89 @@ export default function CreateTicketPage() {
     } catch (error) {
       const { status, data } = error.response || {};
       if (status === 409 || status === 422) setPreview(null);
-      showError(firstValidationMessage(data?.errors) || (status === 409 ? data.message : "Karcis gagal disimpan."));
+      if (Object.keys(data?.errors || {}).length) validation.showErrors(data.errors);
+      else showError([403, 404, 409, 422, 503].includes(status) && data?.message
+        ? data.message : "Karcis gagal disimpan.");
     } finally {
       saving.current = false;
       setBusy(false);
     }
   }
 
-  const field = (name, label, inContent = false, numeric = false) => <TextField key={name} fullWidth
-    label={label} value={(inContent ? form.content : form)[name]}
-    slotProps={{ htmlInput: numeric ? { inputMode: "numeric" } : undefined }}
-    onChange={(event) => update(name, numeric ? event.target.value.replace(/[^0-9]/g, "") : event.target.value, inContent)} />;
+  const field = (name, label, inContent = false, numeric = false) => {
+    const locked = Boolean(correction && !inContent);
+    const error = !locked && validation.fieldError(name);
+    const isAmount = name === "amount";
+    const currentValue = (inContent ? form.content : form)[name];
+    return <TextField key={name} fullWidth label={label} value={isAmount ? formatRupiahInput(currentValue) : currentValue}
+      disabled={locked} error={Boolean(error)} helperText={error || undefined}
+      data-ticket-invalid={error ? "" : undefined} onBlur={() => validation.touch(name)}
+      slotProps={{ formHelperText, htmlInput: numeric ? { inputMode: "numeric" } : undefined }}
+      onChange={({ target: { value } }) => {
+        const next = isAmount ? parseRupiahInput(value) : numeric ? normalizeTicketNumberInput(value) : value;
+        // Ticket prices are whole rupiah; only the displayed value is formatted.
+        if (isAmount && (next === null || next.includes("."))) return;
+        if (name === "last_number" && next) validation.touch(name);
+        update(name, next, inContent);
+      }} />;
+  };
+  const textRows = (name, label, rows, max, keepFirst = false) => (
+    <TextRows label={label} rows={rows} max={max} keepFirst={keepFirst}
+      errorAt={(index) => validation.fieldError(`${name}.${index}`) || (index === 0 && validation.fieldError(name))}
+      onTouch={(index) => {
+        validation.touch(`${name}.${index}`);
+        if (index === 0) validation.touch(name);
+      }}
+      onChange={(values) => update(name, values, true)} />
+  );
   const section = (title, children) => <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3 }}>
-    <Stack spacing={2}><Typography variant="h6" fontWeight={700}>{title}</Typography>{children}</Stack>
+    <Stack spacing={formGap}><Typography variant="h6" fontWeight={700}>{title}</Typography>{children}</Stack>
   </Paper>;
   const sampleOf = (template) => ({ ...sample, template_key: template.key, template_version: template.version, content: template.defaults });
   return (
-    <TicketIssueList refreshVersion={refreshVersion} createDisabled={busy} onError={showError} onCopy={copyIssue} onCreate={() => {
+    <TicketIssueList refreshVersion={refreshVersion} createDisabled={busy} onError={showError}
+      onCopy={(id) => loadIssueForm(id)} onEdit={(id) => loadIssueForm(id, true)} onCreate={() => {
       setForm(null);
+      setCorrection(null);
       setSelection(null);
-      logoErrors.current = {};
+      validation.reset();
       logoPending.current = {};
       setNotice(null);
       setPicker(true);
     }}>
       <Notification open={Boolean(notice)} message={notice?.message} severity={notice?.severity}
         onClose={(_, reason) => { if (reason !== "clickaway") setNotice(null); }} />
-      <AppModal {...modalClose} open={editor && !picker && !preview} onClose={() => !checking && setEditor(false)}
-        title="Isi Karcis" titleDescription="Lengkapi isi karcis dan tentukan rentang nomor yang akan diterbitkan." width={920}>
-      {form && <Stack component="form" noValidate onSubmit={openPreview} spacing={2}>
-        <Box component="fieldset" disabled={checking} sx={{ display: "flex", flexDirection: "column", gap: 2, border: 0, m: 0, p: 0, minWidth: 0 }}>
+      <AppModal {...modalClose} open={editorOpen} onClose={() => !checking && setEditor(false)}
+        title={correction ? "Edit Isi Karcis" : "Isi Karcis"}
+        titleDescription={correction ? "Perbaiki isi penerbitan tanpa mengubah nomor karcis." : "Lengkapi isi karcis dan tentukan rentang nomor yang akan diterbitkan."} width={920}>
+      {form && <Stack component="form" ref={validation.formRef} noValidate onSubmit={openPreview} spacing={formGap}>
+        <Box component="fieldset" disabled={checking} sx={{ display: "flex", flexDirection: "column", gap: formGap, border: 0, m: 0, p: 0, minWidth: 0 }}>
         <Stack direction={{ xs: "column", sm: "row" }} gap={1} alignItems={{ sm: "center" }} justifyContent="space-between">
           <Typography fontWeight={700}>{getTicketTemplate(form.template_key, form.template_version)?.name}</Typography>
-          <Button variant="outlined" onClick={() => {
+          {!correction && <Button variant="outlined" onClick={() => {
             setSelection(null);
             setPicker(true);
-          }}>Ganti Template</Button>
+          }}>Ganti Template</Button>}
         </Stack>
         {section("Header dan logo", <>
           <Box sx={grid}>{["leftLogo", "rightLogo"].map((name, index) => <LogoField key={name}
             label={index === 0 ? "Ganti logo kiri" : "Ganti logo kanan"} value={form.content[name]}
-            onChange={(v) => { delete logoErrors.current[name]; update(name, v, true); }}
+            onChange={(v) => update(name, v, true)}
             onPending={(pending) => { logoPending.current[name] = pending; }}
-            onError={(v) => { logoErrors.current[name] = v; }} />)}</Box>
-          <TextRows label="Header" rows={form.content.headers} max={3} keepFirst
-            onChange={(rows) => update("headers", rows, true)} />
+            error={validation.fieldError(name)}
+            onError={(message) => validation.setFieldError(name, message)} />)}</Box>
+          {textRows("headers", "Header", form.content.headers, 3, true)}
         </>)}
-        {section("Penomoran", <Box sx={grid}>{field("series", "Kode seri")}{field("digits", "Jumlah digit", false, true)}
-          {field("first_number", "Nomor awal", false, true)}{field("last_number", "Nomor akhir", false, true)}</Box>)}
-        {section("Informasi Tambahan", <TextRows label="Informasi tambahan" rows={form.content.rules} max={6}
-          onChange={(rows) => update("rules", rows, true)} />)}
+        {section("Penomoran", <>
+          <Box sx={grid}>{field("series", "Kode seri")}{field("digits", "Jumlah digit", false, true)}
+            {field("first_number", "Nomor awal", false, true)}{field("last_number", "Nomor akhir", false, true)}</Box>
+          {correction ? <FormMessage>Anda hanya bisa mengubah isi karcis. Kode seri, nomor awal dan akhir, serta jumlah digit tidak bisa diubah.</FormMessage>
+            : <TicketSeriesMessage value={form.series} />}
+        </>)}
+        {section("Informasi Tambahan", textRows("rules", "Informasi tambahan", form.content.rules, 6))}
         {section("Detail Karcis", <Box sx={grid}>{field("title", "Judul", true)}{field("description", "Nama iuran", true)}
-          {field("amount", "Nominal (Rp)", true, true)}{field("unit", "Satuan", true)}</Box>)}
-        {section("Footer", <TextRows label="Footer" rows={getTicketFooterLines(form.content.footer)} max={2}
-          onChange={(rows) => update("footer", rows, true)} />)}
+          {field("amount", "Nominal", true, true)}{field("unit", "Satuan", true)}</Box>)}
+        {section("Footer", textRows("footer", "Footer", getTicketFooterLines(form.content.footer), 2))}
         </Box>
         <Stack direction={{ xs: "column-reverse", sm: "row" }} spacing={1.5} justifyContent="flex-end" sx={footerSx}>
           <Button variant="contained" sx={cancelSx} disabled={checking} onClick={() => setEditor(false)}>Batal</Button>
@@ -383,12 +475,19 @@ export default function CreateTicketPage() {
         </Stack>
       </AppModal>
       <AppModal {...modalClose} open={Boolean(preview)} onClose={() => !busy && setPreview(null)} title="Pratinjau Karcis"
-        titleDescription="Periksa tampilan dan rentang nomor sebelum menyimpan serta mencetak." width={850}>
-        {preview && <Stack spacing={2}>
+        titleDescription={correction ? "Periksa hasil koreksi sebelum menyimpan." : "Periksa tampilan dan rentang nomor sebelum menyimpan serta mencetak."} width={850}>
+        {preview && <Stack spacing={formGap}>
           <PrintPreview issue={preview} paperCode={paperCode} onPaperChange={setPaperCode} disabled={busy} />
+          {unchangedCorrection && <FormMessage>{TICKET_NO_CHANGES_MESSAGE}</FormMessage>}
+          {correction && !unchangedCorrection && (
+            <TextField label="Alasan koreksi" required multiline minRows={2} value={reason} disabled={busy}
+              slotProps={{ htmlInput: { maxLength: MAX_TICKET_CORRECTION_REASON } }}
+              onChange={(event) => setReason(event.target.value)} />
+          )}
           <Stack direction={{ xs: "column-reverse", sm: "row" }} spacing={1.5} justifyContent="flex-end" sx={footerSx}>
             <Button variant="contained" sx={cancelSx} disabled={busy} onClick={() => setPreview(null)}>Kembali Edit</Button>
-            <Button variant="contained" sx={actionSx} disabled={busy} onClick={saveAndPrint}>{busy ? "Menyimpan…" : "Simpan & Cetak"}</Button>
+            <Button variant="contained" sx={actionSx} disabled={busy || Boolean(correction && (unchangedCorrection || !reason.trim()))}
+              onClick={saveAndPrint}>{busy ? "Menyimpan…" : correction ? "Simpan Koreksi" : "Simpan & Cetak"}</Button>
           </Stack>
         </Stack>}
       </AppModal>

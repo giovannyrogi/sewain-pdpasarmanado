@@ -857,7 +857,7 @@ Stores a ticket issuance with its template key and version, content and logo sna
 series, inclusive number range, display digit count, issuer, and issuance time.
 New issuances store logo paths in `content.leftLogo` and `content.rightLogo`, for
 example `/uploads/karcis/logo/seri-K_000001-000100_issue-42/logo-kiri.png`.
-The protected issuance detail loads the original files for reprints. Older
+The protected issuance detail loads the current revision's files for reprints. Older
 issuances containing embedded images remain readable. Back up and restore
 `uploads/karcis/logo/` together with the database and keep it on persistent storage.
 The unique request ID makes a repeated save request safe. A GiST exclusion constraint
@@ -867,6 +867,21 @@ Reprinting reads the stored issuance. It does not create an issuance or a reprin
 Apply [the ticket migration](migrations/20261222_create_ticket_issues.sql) before deploying
 the ticket pages. This adds a new table without changing existing data and requires the
 `btree_gist` extension.
+
+## `ticket_issue_revisions`
+
+Apply [the ticket correction migration](migrations/20261223_add_ticket_issue_revisions.sql)
+after the ticket migration and before deploying Edit Isi Karcis. Existing issuances start
+at revision 0. Each correction saves old and new content, the reason, editor, and time
+along with the updated issuance in one transaction. The original issuer, template, series,
+number range, and digit count do not change. The revision number prevents overwriting a
+correction saved by another operator. The original issuer (with ticket access) and
+Superadmin can save a correction after confirming that the tickets were not distributed.
+The confirmation is an operator declaration; the browser cannot verify distribution.
+
+Correction logos use separate folders under `uploads/karcis/logo/`, so old logo snapshots
+remain readable. Include every revision folder when backing up this directory. No
+cancellation, number reuse, or removal of already issued tickets is introduced.
 
 # Notification Tables
 
