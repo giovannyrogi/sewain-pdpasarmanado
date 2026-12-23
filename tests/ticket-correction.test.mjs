@@ -12,10 +12,12 @@ const options = (pool, user, logos = {}) => ({
   globals: { Request, Response, URL },
   mocks: {
     "@/lib/dbConfig": pool,
-    "@/app/utils/auth": { requireRole: async () => ({ user }) },
+    "@/app/utils/auth": { requireRole: async (roles) => roles.includes(Number(user.role_id))
+      ? { user } : { response: new Response(null, { status: 403 }) } },
     "./logoFiles": {
       prepareTicketLogos: async () => ({ logos: {}, errors: {} }),
       cleanupTicketLogos: async () => {},
+      deleteStoredTicketLogos: async () => {},
       loadTicketIssueLogos: async (row) => row,
       ticketLogoDataUrls: () => ({}),
       ticketLogoFolder: (_, id, revisionId) => `issue-${id}-correction-${revisionId}`,
@@ -55,14 +57,77 @@ test("detail cetak ulang membaca isi terbaru dan hanya mengizinkan edit penerbit
   });
   const get = async () => (await (await route.GET(new Request("http://localhost/api/ticket-issues?id=42"))).json()).data;
   assert.equal((await get()).can_edit, false);
+  assert.equal((await get()).can_delete, false);
   user.id = 7;
   assert.equal((await get()).can_edit, true);
   user.id = 8;
   user.role_id = 1;
   const admin = await get();
   assert.equal(admin.can_edit, true);
+  assert.equal(admin.can_delete, true);
   assert.equal(admin.content.description, "Iuran");
   assert.equal("issued_by" in admin, false);
+});
+
+test("hapus penerbitan khusus Superadmin dan hanya membersihkan logo setelah commit", async () => {
+  for (const scenario of ["forbidden", "missing", "success", "disk"]) {
+    const statements = [];
+    const previous = { leftLogo: "/old.png" };
+    const { DELETE } = await loadAppModule("app/api/ticket-issues/route.js", options({
+      async connect() {
+        return {
+          async query(sql, params) {
+            statements.push(sql);
+            if (params) assert.equal(params[0], "42");
+            if (sql.includes("FOR UPDATE")) return { rows: scenario === "missing" ? [] : [issue] };
+            if (sql.includes("RETURNING")) return { rows: [{ previous_content: previous, corrected_content: issue.content }] };
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+    }, { id: 7, role_id: scenario === "forbidden" ? 2 : 1 }, {
+      async deleteStoredTicketLogos(id, contents) {
+        assert.equal(statements.at(-1), "COMMIT");
+        assert.equal(id, "42");
+        assert.equal(contents.length, 3);
+        assert.equal(contents[1], previous);
+        if (scenario === "disk") throw new Error("uji gagal hapus file");
+      },
+    }));
+    const response = await DELETE(new Request("http://localhost/api/ticket-issues?id=42", { method: "DELETE" }));
+    assert.equal(response.status, { forbidden: 403, missing: 404, success: 200, disk: 200 }[scenario]);
+    if (scenario === "forbidden") assert.equal(statements.length, 0);
+    if (scenario === "missing") assert.equal(statements.at(-1), "ROLLBACK");
+    if (scenario === "success" || scenario === "disk") {
+      assert.match(statements[2], /^DELETE FROM ticket_issue_revisions WHERE ticket_issue_id = /);
+      assert.match(statements[3], /^DELETE FROM ticket_issues WHERE id = /);
+      assert.equal(Boolean((await response.json()).warning), scenario === "disk");
+    }
+  }
+});
+
+test("pembersihan logo menghapus hanya file milik penerbitan, termasuk versi lama", async () => {
+  const removed = [];
+  const { deleteStoredTicketLogos } = await loadAppModule("app/api/ticket-issues/logoFiles.js", {
+    globals: { process },
+    mocks: { "node:fs/promises": {
+      mkdir() {}, readFile() {}, writeFile() {},
+      async unlink(file) { removed.push(file.replaceAll("\\", "/")); },
+      async rmdir() {},
+    } },
+  });
+  const prefix = "/uploads/karcis/logo/seri-K_000001-000005_issue-";
+  const original = `${prefix}42/logo-kiri.png`;
+  const revised = `${prefix}42_correction-7/logo-kanan.jpg`;
+  await deleteStoredTicketLogos("42", [
+    { leftLogo: original, rightLogo: revised },
+    { leftLogo: original, rightLogo: `${prefix}420/logo-kanan.jpg` },
+    { leftLogo: "/logo-pemerintah-kota-manado.png" },
+  ]);
+  assert.equal(removed.length, 2);
+  assert.ok(removed.some((file) => file.endsWith(original)));
+  assert.ok(removed.some((file) => file.endsWith(revised)));
 });
 
 test("daftar penerbitan mengambil harga per karcis dari isi yang tersimpan", async () => {

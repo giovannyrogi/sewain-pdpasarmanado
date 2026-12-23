@@ -8,6 +8,7 @@ import DataTableShell from "@/app/components/data-table/DataTableShell";
 import ReusableAntTable from "@/app/components/data-table/ReusableAntTable";
 import TableActionButton from "@/app/components/data-table/TableActionButton";
 import PageHeaderAction from "@/app/components/page-header/PageHeaderAction";
+import CrudConfirmModal from "@/app/components/crud/CrudConfirmModal";
 import { formatRupiahInput } from "@/app/utils/rupiahInput";
 import { formatTicketNumber, getTicketTemplate } from "@/app/utils/ticketIssue";
 import { TicketPrintSource, useTicketPrint } from "./TicketSheet";
@@ -15,8 +16,10 @@ import { TicketPrintSource, useTicketPrint } from "./TicketSheet";
 const formatDate = new Intl.DateTimeFormat("id-ID", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Makassar",
 });
+const formatRange = (row) =>
+  `Seri ${row.series} · ${formatTicketNumber(row.first_number, row.digits)}–${formatTicketNumber(row.last_number, row.digits)}`;
 
-export default function TicketIssueList({ onCreate, onCopy, onEdit, onError, createDisabled, refreshVersion = 0, children }) {
+export default function TicketIssueList({ onCreate, onCopy, onEdit, onError, onNotice, createDisabled, refreshVersion = 0, children }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState([]);
@@ -26,6 +29,8 @@ export default function TicketIssueList({ onCreate, onCopy, onEdit, onError, cre
   const [retry, setRetry] = useState(0);
   const [printing, setPrinting] = useState(false);
   const [printData, setPrintData] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const { contentRef, printIssue } = useTicketPrint(setPrintData, onError, () => {
     setPrinting(false);
     setPrintData(null);
@@ -74,18 +79,38 @@ export default function TicketIssueList({ onCreate, onCopy, onEdit, onError, cre
     }
   }
 
+  async function deleteIssue() {
+    if (!deleteTarget?.can_delete || deleting) return;
+    setDeleting(true);
+    try {
+      const { data } = await axios.delete("/api/ticket-issues", { params: { id: deleteTarget.id } });
+      setDeleteTarget(null);
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else setRetry((value) => value + 1);
+      onNotice({ severity: data.warning ? "warning" : "success", message: data.warning || "Penerbitan karcis berhasil dihapus." });
+    } catch (error) {
+      setDeleteTarget(null);
+      if (error.response?.status === 404) {
+        if (rows.length === 1 && page > 1) setPage(page - 1);
+        else setRetry((value) => value + 1);
+      }
+      onError(error.response?.data?.message || "Penerbitan karcis gagal dihapus.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const columns = [
     { title: "Nama iuran", dataIndex: "description", key: "description", width: 220 },
     { title: "Template", key: "template", width: 190, render: (_, row) =>
       getTicketTemplate(row.template_key, row.template_version)?.name || row.template_key },
-    { title: "Rentang nomor", key: "range", width: 205, render: (_, row) =>
-      `Seri ${row.series} · ${formatTicketNumber(row.first_number, row.digits)}–${formatTicketNumber(row.last_number, row.digits)}` },
+    { title: "Rentang nomor", key: "range", width: 205, render: (_, row) => formatRange(row) },
     { title: "Jumlah", key: "count", width: 80, render: (_, row) => row.last_number - row.first_number + 1 },
     { title: "Harga Karcis", dataIndex: "amount", key: "amount", width: 160, align: "right",
       render: (value) => <span style={{ whiteSpace: "nowrap" }}>{formatRupiahInput(value) || "-"}</span> },
     { title: "Penerbit", dataIndex: "issuer_name", key: "issuer", width: 160 },
     { title: "Waktu (WITA)", dataIndex: "issued_at", key: "issued_at", width: 165, render: (value) => formatDate.format(new Date(value)) },
-    { title: "Aksi", key: "actions", width: 145, align: "center", render: (_, row) =>
+    { title: "Aksi", key: "actions", width: 180, align: "center", render: (_, row) =>
       <Stack direction="row" spacing={0.75} justifyContent="center">
         {row.can_edit && (
           <TableActionButton title="Edit Isi Karcis" icon="solar:pen-bold-duotone" color="info"
@@ -95,6 +120,10 @@ export default function TicketIssueList({ onCreate, onCopy, onEdit, onError, cre
           disabled={createDisabled} onClick={() => onCopy(row.id)} />
         <TableActionButton title="Cetak Ulang" icon="solar:printer-bold-duotone" color="primary"
           disabled={printing} onClick={() => reprint(row.id)} />
+        {row.can_delete && (
+          <TableActionButton title="Hapus Penerbitan" icon="solar:trash-bin-trash-bold-duotone" color="error"
+            disabled={createDisabled || printing || deleting} onClick={() => setDeleteTarget(row)} />
+        )}
       </Stack> },
   ];
 
@@ -119,10 +148,15 @@ export default function TicketIssueList({ onCreate, onCopy, onEdit, onError, cre
       onSearchChange={(value) => { setSearch(value); setPage(1); }}>
       <ReusableAntTable rowKey="id" columns={columns} dataSource={rows} loading={loading}
         locale={{ emptyText: loadError ? "—" : search.trim() ? "Tidak ada hasil pencarian." : "Belum ada penerbitan karcis." }}
-        scroll={{ x: 1325 }} pagination={{ current: page, total, pageSize: 10, showSizeChanger: false }}
+        scroll={{ x: 1360 }} pagination={{ current: page, total, pageSize: 10, showSizeChanger: false }}
         onChange={(pagination) => setPage(pagination.current)} />
     </DataTableShell>
     <TicketPrintSource contentRef={contentRef} issue={printData} />
+    <CrudConfirmModal open={Boolean(deleteTarget)} title="Hapus Penerbitan?"
+      titleDescription={deleteTarget ? formatRange(deleteTarget) : undefined}
+      description="Data penerbitan, riwayat koreksi, dan file logonya akan dihapus permanen. Nomor karcis ini bisa dipakai lagi."
+      confirmLabel="Hapus" loading={deleting} loadingLabel="Menghapus penerbitan..."
+      onClose={() => setDeleteTarget(null)} onConfirm={deleteIssue} />
     {children}
   </Stack>;
 }

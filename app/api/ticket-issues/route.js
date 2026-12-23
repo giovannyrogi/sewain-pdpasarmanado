@@ -3,7 +3,7 @@ import { requireRole } from "@/app/utils/auth";
 import { TICKET_ROLES } from "@/app/utils/ticketAccess";
 import { ROLES } from "@/app/components/menu/ConstantRoles";
 import { isTicketSeries, MAX_TICKET_CORRECTION_REASON, MAX_TICKET_NUMBER, MAX_TICKETS_PER_ISSUE, normalizeTicketSeries, sameTicketContent, TICKET_ISSUE_MAX_BODY_BYTES, TICKET_NO_CHANGES_MESSAGE, validateTicketIssue } from "@/app/utils/ticketIssue";
-import { cleanupTicketLogos, loadTicketIssueLogos, prepareTicketLogos, ticketLogoDataUrls, ticketLogoFolder, ticketLogoPaths, writeTicketLogos } from "./logoFiles";
+import { cleanupTicketLogos, deleteStoredTicketLogos, loadTicketIssueLogos, prepareTicketLogos, ticketLogoDataUrls, ticketLogoFolder, ticketLogoPaths, writeTicketLogos } from "./logoFiles";
 
 const summaryFields = `id, template_key, template_version, series, first_number,
   last_number, digits, issuer_name, issued_at, content->>'description' AS description`;
@@ -17,8 +17,54 @@ const validId = (id) => /^[1-9]\d{0,15}$/.test(String(id ?? ""));
 const canEditIssue = (user, issuerId) =>
   Number(user.role_id) === ROLES.SUPERADMIN || (issuerId != null && String(issuerId) === String(user.id));
 const withEditPermission = (user, { issued_by, ...row }) => ({
-  ...row, can_edit: canEditIssue(user, issued_by),
+  ...row, can_edit: canEditIssue(user, issued_by), can_delete: Number(user.role_id) === ROLES.SUPERADMIN,
 });
+
+export async function DELETE(request) {
+  try {
+    const { response } = await requireRole([ROLES.SUPERADMIN]);
+    if (response) return response;
+    const id = new URL(request.url).searchParams.get("id");
+    if (!validId(id)) return errorResponse("ID penerbitan tidak valid.", 400);
+
+    const client = await pool.connect();
+    let contents;
+    try {
+      await client.query("BEGIN");
+      const { rows: [issue] } = await client.query(
+        "SELECT content FROM ticket_issues WHERE id = $1 FOR UPDATE", [id],
+      );
+      if (!issue) {
+        await client.query("ROLLBACK");
+        return errorResponse("Penerbitan tidak ditemukan.", 404);
+      }
+      const { rows: revisions } = await client.query(
+        "DELETE FROM ticket_issue_revisions WHERE ticket_issue_id = $1 RETURNING previous_content, corrected_content", [id],
+      );
+      await client.query("DELETE FROM ticket_issues WHERE id = $1", [id]);
+      contents = [issue.content, ...revisions.flatMap((row) => [row.previous_content, row.corrected_content])];
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch((rollbackError) => console.error("Rollback hapus karcis gagal:", rollbackError));
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    // Keep files intact if the transaction fails; only clean up after commit.
+    try {
+      await deleteStoredTicketLogos(id, contents);
+    } catch (error) {
+      console.error("Pembersihan logo penerbitan gagal:", id, error);
+      return Response.json({ success: true, warning: "Penerbitan dihapus, tetapi sebagian file logo belum bisa dibersihkan." });
+    }
+    return Response.json({ success: true });
+  } catch (error) {
+    console.error("Gagal menghapus penerbitan karcis:", error);
+    if (isSchemaUnavailable(error)) return schemaUnavailable();
+    return errorResponse("Penerbitan karcis gagal dihapus.", 500);
+  }
+}
 
 async function readTicketPayload(request) {
   if (Number(request.headers.get("content-length")) > TICKET_ISSUE_MAX_BODY_BYTES) {

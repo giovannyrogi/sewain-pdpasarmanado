@@ -50,6 +50,7 @@ test("pratinjau memeriksa logo dan rentang secara baca saja", async () => {
       "./logoFiles": {
         prepareTicketLogos: async () => ({ errors: logoInvalid ? { leftLogo: "Logo rusak." } : {} }),
         cleanupTicketLogos() {},
+        deleteStoredTicketLogos() {},
         loadTicketIssueLogos() {},
         ticketLogoDataUrls() {},
         ticketLogoFolder() {},
@@ -118,6 +119,7 @@ test("benturan saat simpan memakai nomor yang bentrok dan field yang tepat", asy
       "./logoFiles": {
         prepareTicketLogos: async () => ({ errors: {}, logos: {} }),
         cleanupTicketLogos: async () => {},
+        deleteStoredTicketLogos() {},
         loadTicketIssueLogos() {},
         ticketLogoDataUrls: () => ({}),
         ticketLogoFolder: () => "fixture",

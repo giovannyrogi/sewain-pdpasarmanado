@@ -394,7 +394,7 @@ export default function CreateTicketPage() {
   </Paper>;
   const sampleOf = (template) => ({ ...sample, template_key: template.key, template_version: template.version, content: template.defaults });
   return (
-    <TicketIssueList refreshVersion={refreshVersion} createDisabled={busy} onError={showError}
+    <TicketIssueList refreshVersion={refreshVersion} createDisabled={busy} onError={showError} onNotice={setNotice}
       onCopy={(id) => loadIssueForm(id)} onEdit={(id) => loadIssueForm(id, true)} onCreate={() => {
       setForm(null);
       setCorrection(null);

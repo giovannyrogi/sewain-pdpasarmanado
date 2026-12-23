@@ -87,6 +87,35 @@ export async function cleanupTicketLogos({ directory, files }) {
   await rmdir(directory);
 }
 
+export async function deleteStoredTicketLogos(issueId, contents) {
+  const folders = new Map();
+  for (const content of contents) {
+    for (const field of Object.keys(fields)) {
+      const match = storedLogoPattern.exec(content?.[field]);
+      if (!match) continue; // Built-in logos and older inline logos have no owned file.
+      const [, folder, filename] = match;
+      const ownerId = folder.split("_issue-")[1].split("_correction-")[0];
+      if (ownerId !== String(issueId)) continue;
+      if (!folders.has(folder)) folders.set(folder, new Set());
+      folders.get(folder).add(filename);
+    }
+  }
+
+  const ignoreMissing = (error) => {
+    if (error.code !== "ENOENT") throw error;
+  };
+  const results = await Promise.allSettled([...folders].map(async ([folder, files]) => {
+    const directory = path.join(root, folder);
+    const removals = await Promise.allSettled([...files].map((filename) =>
+      unlink(path.join(directory, filename)).catch(ignoreMissing)));
+    const failure = removals.find((result) => result.status === "rejected");
+    if (failure) throw failure.reason;
+    await rmdir(directory).catch(ignoreMissing);
+  }));
+  const failures = results.filter((result) => result.status === "rejected");
+  if (failures.length) throw new AggregateError(failures.map((result) => result.reason));
+}
+
 export async function loadTicketIssueLogos(issue) {
   const content = { ...issue.content };
   for (const field of Object.keys(fields)) {
